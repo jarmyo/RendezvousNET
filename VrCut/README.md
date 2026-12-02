@@ -67,7 +67,8 @@ en la lista mientras exportas.
 **En la lista de archivos**, VrCut lee el `vrview.json` de la carpeta abierta (o el de una carpeta de
 arriba):
 
-- cada video muestra sus **🔖 marcas** y sus **✂ partes marcadas para quitar** en el visor;
+- cada video muestra sus **🔖 marcas** y sus **✂ partes marcadas para quitar** en el visor, con el tiempo
+  que se quitará (`✂ 2 (−7:15)`); **Ordenar: Minutos a borrar** pone primero los que más pierden;
 - si el archivo está en una carpeta con subcarpetas (por ejemplo `MyVids/vrview.json` con los videos en
   `MyVids/3d`), también aparecen los videos de las subcarpetas que el archivo conoce, con su ruta
   (`3d/video.mp4`). Así la carpeta elegida en el visor se ve completa, aunque en su raíz no haya videos;

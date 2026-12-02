@@ -16,6 +16,8 @@ public sealed record BrowserEntry(string Name, string FullPath, bool IsFolder, l
     /// <summary>Spots ("marcas") and parts marked for removal in the viewer's vrview.json.</summary>
     public int Spots { get; init; }
     public int Cuts { get; init; }
+    /// <summary>Time those parts take out of the video, in milliseconds.</summary>
+    public long RemovedMs { get; init; }
 
     public bool HasMarks => Spots + Cuts > 0;
     public string Shown => SubPath ?? Name;
@@ -23,7 +25,7 @@ public sealed record BrowserEntry(string Name, string FullPath, bool IsFolder, l
     public string DetailText => IsFolder
         ? $"{Modified:dd MMM yyyy HH:mm}"
         : $"{Modified:dd MMM yyyy HH:mm}  ·  {MainWindow.FormatSize(Size)}" +
-          (Spots > 0 ? $"  ·  🔖 {Spots}" : "") + (Cuts > 0 ? $"  ·  ✂ {Cuts}" : "");
+          (Spots > 0 ? $"  ·  🔖 {Spots}" : "") + (Cuts > 0 ? $"  ·  ✂ {Cuts} (−{MainWindow.FormatDuration(RemovedMs)})" : "");
 }
 
 public partial class MainWindow : Window
@@ -34,7 +36,7 @@ public partial class MainWindow : Window
 
     private readonly ObservableCollection<BrowserEntry> _entries = [];
     private List<BrowserEntry> _allEntries = [];
-    private int _sortKey; // 0 = name, 1 = date, 2 = size
+    private int _sortKey; // 0 = name, 1 = date, 2 = size, 3 = time marked for removal
     private bool _sortDescending;
     private bool _onlyMarked;
     // Videos of the open folder that only the viewer's vrview.json lists (they are in subfolders).
@@ -150,7 +152,7 @@ public partial class MainWindow : Window
 
         var known = meta.Settings.VideosIn(meta.Relative)
             .Where(v => IsVideo(v.RelativePath))
-            .ToDictionary(v => JoinPath(folder, v.RelativePath), v => (v.RelativePath, Marks: Core.FolderSettings.MarksOf(v.Entry)));
+            .ToDictionary(v => JoinPath(folder, v.RelativePath), v => (v.RelativePath, Marks: Core.FolderSettings.MarksOf(v.Entry), Removed: Core.FolderSettings.RemovedMsOf(v.Entry)));
         var shown = _allEntries.Select(e => e.FullPath).ToHashSet();
         var nested = known.Where(k => k.Value.RelativePath.Contains('/') && !shown.Contains(k.Key)).Select(k => k.Key).ToList();
         if (nested.Count > 0)
@@ -164,7 +166,7 @@ public partial class MainWindow : Window
             _fromSettingsFile = found2.Count;
         }
         _allEntries = _allEntries.Select(e => !e.IsFolder && known.TryGetValue(e.FullPath, out var k)
-            ? e with { SubPath = k.RelativePath.Contains('/') ? k.RelativePath : null, Spots = k.Marks.Spots, Cuts = k.Marks.Cuts }
+            ? e with { SubPath = k.RelativePath.Contains('/') ? k.RelativePath : null, Spots = k.Marks.Spots, Cuts = k.Marks.Cuts, RemovedMs = k.Removed }
             : e).ToList();
     }
 
@@ -230,6 +232,8 @@ public partial class MainWindow : Window
             (1, true) => ordered.ThenByDescending(e => e.Modified),
             (2, false) => ordered.ThenBy(e => e.Size),
             (2, true) => ordered.ThenByDescending(e => e.Size),
+            (3, false) => ordered.ThenBy(e => e.RemovedMs),
+            (3, true) => ordered.ThenByDescending(e => e.RemovedMs),
             (_, false) => ordered.ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
             (_, true) => ordered.ThenByDescending(e => e.Name, StringComparer.OrdinalIgnoreCase),
         };
@@ -247,6 +251,8 @@ public partial class MainWindow : Window
             (1, true) => "↓ Reciente",
             (2, false) => "↑ Chico",
             (2, true) => "↓ Grande",
+            (3, false) => "↑ Menos",
+            (3, true) => "↓ Más",
             (_, false) => "↑ A-Z",
             (_, true) => "↓ Z-A",
         };
@@ -987,6 +993,13 @@ public partial class MainWindow : Window
         {
             // A process may still hold a file; the OS temp cleanup will take care of it.
         }
+    }
+
+    /// <summary>"4:05", or "1:02:30" from an hour on.</summary>
+    public static string FormatDuration(long ms)
+    {
+        var t = TimeSpan.FromMilliseconds(Math.Max(0, ms));
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
     }
 
     public static string FormatSize(long bytes) => bytes switch

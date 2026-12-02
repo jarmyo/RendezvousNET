@@ -195,6 +195,14 @@ public sealed class FolderSettings
     public static (int Spots, int Cuts) MarksOf(VideoEntry entry) =>
         (entry.Spots?.Count ?? 0, entry.Cuts?.Ranges?.Count ?? 0);
 
+    /// <summary>Time the parts marked for removal take out of a video (overlaps counted once), in milliseconds.</summary>
+    public static long RemovedMsOf(VideoEntry entry) =>
+        CutList.Normalize((entry.Cuts?.Ranges ?? [])
+                .Where(r => r is { Length: >= 2 })
+                .Select(r => new CutRange(r[0], r[1])),
+            entry.Cuts?.Duration ?? 0)
+            .Sum(c => c.LengthMs);
+
     /// <summary>"VR/sub/clip.mp4" → "VR/sub"; "clip.mp4" → "".</summary>
     public static string FolderOf(string relativePath)
     {

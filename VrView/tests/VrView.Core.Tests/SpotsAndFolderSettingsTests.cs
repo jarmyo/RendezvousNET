@@ -171,4 +171,12 @@ public class TreeOfTests
         Assert.Equal((0, 1), FolderSettings.MarksOf(in3d["deep/b.mp4"].Entry));
         Assert.Empty(s.VideosIn("3d/deep/b.mp4/"));
     }
+
+    [Fact]
+    public void RemovedMs_adds_the_marked_parts_once()
+    {
+        var entry = new VideoEntry { Cuts = new CutsEntry { Duration = 600_000, Ranges = [[0, 60_000], [30_000, 90_000], [500_000, 700_000]] } };
+        Assert.Equal(90_000 + 100_000, FolderSettings.RemovedMsOf(entry));
+        Assert.Equal(0, FolderSettings.RemovedMsOf(new VideoEntry()));
+    }
 }

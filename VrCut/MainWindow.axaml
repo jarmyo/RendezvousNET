@@ -52,6 +52,7 @@
             <ComboBoxItem>Nombre</ComboBoxItem>
             <ComboBoxItem>Fecha</ComboBoxItem>
             <ComboBoxItem>Tamaño</ComboBoxItem>
+            <ComboBoxItem>Minutos a borrar</ComboBoxItem>
           </ComboBox>
           <Button x:Name="SortDirButton" Grid.Column="2" Content="↑ A-Z" MinWidth="64" Margin="0,0,0,6"
                   ToolTip.Tip="Cambiar orden ascendente / descendente" Click="OnSortDirection" />
