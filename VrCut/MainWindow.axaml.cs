@@ -42,7 +42,7 @@ public partial class MainWindow : Window
     // Videos of the open folder that only the viewer's vrview.json lists (they are in subfolders).
     private int _fromSettingsFile;
     private readonly ObservableCollection<CutRange> _cuts = [];
-    private readonly string _cacheDir = Path.Combine(Path.GetTempPath(), $"vrcut-{Environment.ProcessId}");
+    private readonly string _cacheDir = TempFiles.FolderFor(Environment.ProcessId);
 
     private bool _deviceMode;
     private string _localFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
@@ -69,6 +69,8 @@ public partial class MainWindow : Window
         Timeline.Seek += (_, t) => OnPositionChanged(t);
         KeyDown += OnWindowKeyDown;
         Closed += (_, _) => CleanupCache();
+        // Folders left by windows that were not closed normally (a forced quit or a crash).
+        _ = Task.Run(() => { foreach (var dir in TempFiles.Leftovers()) TempFiles.TryDelete(dir); });
 
         if (string.IsNullOrEmpty(_localFolder) || !Directory.Exists(_localFolder))
             _localFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -981,6 +983,38 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnCleanTemp(object? sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+        var leftovers = TempFiles.Leftovers();
+        long size = TempFiles.SizeOf(_cacheDir) + leftovers.Sum(TempFiles.SizeOf);
+        if (size == 0)
+        {
+            SetStatus("🧹 No hay archivos temporales de VrCut.");
+            return;
+        }
+        bool closesVideo = _remoteFile is not null;
+        string message = $"Se borrarán {FormatSize(size)} de archivos temporales de VrCut.";
+        if (closesVideo)
+            message += _cuts.Count > 0
+                ? $"\n\nIncluye la copia del video del teléfono que tienes abierto: se cerrará y se perderán sus {_cuts.Count} corte(s) sin exportar."
+                : "\n\nIncluye la copia del video del teléfono que tienes abierto: se cerrará.";
+        if (!await Dialogs.ConfirmAsync(this, "Borrar temporales", message, "Borrar", danger: true))
+            return;
+
+        if (closesVideo)
+            CloseVideo();
+        else
+            _loadCts?.Cancel();
+        bool all = TempFiles.TryDelete(_cacheDir);
+        foreach (var dir in leftovers)
+            all &= TempFiles.TryDelete(dir);
+        SetStatus(all
+            ? $"🧹 Borrados {FormatSize(size)} de archivos temporales."
+            : "🧹 Se borró casi todo; algún archivo seguía en uso y se borrará al cerrar VrCut.");
+    }
+
     private void CleanupCache()
     {
         _loadCts?.Cancel();
@@ -991,7 +1025,7 @@ public partial class MainWindow : Window
         }
         catch (IOException)
         {
-            // A process may still hold a file; the OS temp cleanup will take care of it.
+            // A process may still hold a file; the next start of VrCut deletes the folder.
         }
     }
 

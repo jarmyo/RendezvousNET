@@ -74,6 +74,14 @@ arriba):
   (`3d/video.mp4`). Así la carpeta elegida en el visor se ve completa, aunque en su raíz no haya videos;
 - **🔖 Solo con marcas** deja solo los videos con marcas o cortes, los que quedan por cortar.
 
+### Archivos temporales
+
+VrCut guarda en la carpeta temporal del sistema (`vrcut-<número>`) la copia del video que trae del
+teléfono (solo una a la vez), las partes de una exportación y el video cortado antes de subirlo. Al
+cerrar la ventana la borra; al abrir VrCut borra también las que dejaron cierres forzados.
+**🧹 Temporales** (arriba a la derecha) dice cuánto ocupan y los borra en ese momento; si el video
+abierto viene del teléfono, se cierra.
+
 ### Renombrar y borrar
 
 - **✏️ Renombrar** (F2 o clic derecho): el nombre aparece seleccionado sin la extensión.
