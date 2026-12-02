@@ -75,7 +75,9 @@ public static class CutEngine
             [
                 "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "concat", "-safe", "0", "-i", list,
-                "-map", "0", "-c", "copy", "-map_metadata", "0",
+                // Only picture and sound: the parts may carry a timecode track ("tmcd", made by the MP4 muxer
+                // from the original's timecode tag) that the joined file cannot copy; it is made again anyway.
+                "-map", "0:v", "-map", "0:a?", "-c", "copy", "-map_metadata", "0",
                 "-movflags", "+faststart", "-strict", "unofficial", tmpOut
             ], ct: ct);
 
