@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Run on newer .NET runtimes too (e.g. Homebrew installs only the latest one). -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <ItemGroup>
