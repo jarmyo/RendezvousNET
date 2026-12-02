@@ -153,4 +153,22 @@ public class TreeOfTests
         Assert.Equal(2, mine.GetVideo("b.mp4")!.PositionMs);
         Assert.NotNull(mine.GetFolderFormat("x.mp4"));
     }
+
+    [Fact]
+    public void VideosIn_lists_a_folder_and_its_subfolders_with_their_marks()
+    {
+        var s = new FolderSettings();
+        s.SetVideo("top.mp4", new VideoState { PositionMs = 1 });
+        s.SetVideo("3d/a.mp4", new VideoState { PositionMs = 1, Spots = [1000, 2000] });
+        s.SetVideo("3d/deep/b.mp4", new VideoState { PositionMs = 1, Cuts = [new CutRange(0, 500)], CutsDurationMs = 9000 });
+        s.SetVideo("3dx/c.mp4", new VideoState { PositionMs = 1 });
+
+        Assert.Equal(4, s.VideosIn("").Count());
+        var in3d = s.VideosIn("3d").ToDictionary(v => v.RelativePath);
+        Assert.Equal(["a.mp4", "deep/b.mp4"], in3d.Keys.Order());
+        Assert.Equal("3d/deep/b.mp4", in3d["deep/b.mp4"].Key);
+        Assert.Equal((2, 0), FolderSettings.MarksOf(in3d["a.mp4"].Entry));
+        Assert.Equal((0, 1), FolderSettings.MarksOf(in3d["deep/b.mp4"].Entry));
+        Assert.Empty(s.VideosIn("3d/deep/b.mp4/"));
+    }
 }

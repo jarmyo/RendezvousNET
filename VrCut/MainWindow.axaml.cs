@@ -11,10 +11,19 @@ namespace VrCut;
 
 public sealed record BrowserEntry(string Name, string FullPath, bool IsFolder, long Size, DateTime Modified)
 {
+    /// <summary>What the list shows: the name, or the path from the open folder for a video in a subfolder.</summary>
+    public string? SubPath { get; init; }
+    /// <summary>Spots ("marcas") and parts marked for removal in the viewer's vrview.json.</summary>
+    public int Spots { get; init; }
+    public int Cuts { get; init; }
+
+    public bool HasMarks => Spots + Cuts > 0;
+    public string Shown => SubPath ?? Name;
     public string Icon => IsFolder ? "📁" : "🎬";
     public string DetailText => IsFolder
         ? $"{Modified:dd MMM yyyy HH:mm}"
-        : $"{Modified:dd MMM yyyy HH:mm}  ·  {MainWindow.FormatSize(Size)}";
+        : $"{Modified:dd MMM yyyy HH:mm}  ·  {MainWindow.FormatSize(Size)}" +
+          (Spots > 0 ? $"  ·  🔖 {Spots}" : "") + (Cuts > 0 ? $"  ·  ✂ {Cuts}" : "");
 }
 
 public partial class MainWindow : Window
@@ -27,6 +36,9 @@ public partial class MainWindow : Window
     private List<BrowserEntry> _allEntries = [];
     private int _sortKey; // 0 = name, 1 = date, 2 = size
     private bool _sortDescending;
+    private bool _onlyMarked;
+    // Videos of the open folder that only the viewer's vrview.json lists (they are in subfolders).
+    private int _fromSettingsFile;
     private readonly ObservableCollection<CutRange> _cuts = [];
     private readonly string _cacheDir = Path.Combine(Path.GetTempPath(), $"vrcut-{Environment.ProcessId}");
 
@@ -98,17 +110,120 @@ public partial class MainWindow : Window
         }
 
         _allEntries = items
-            .Where(e => e.IsFolder || VideoExtensions.Contains(Path.GetExtension(e.Name).ToLowerInvariant()))
+            .Where(e => e.IsFolder || IsVideo(e.Name))
             .ToList();
+        await AddViewerMarksAsync(CurrentFolder);
         ApplySort();
         PathBox.Text = CurrentFolder;
-        SetStatus($"{_allEntries.Count(e => !e.IsFolder)} videos en {CurrentFolder}");
+        SetStatus(FolderStatus());
+    }
+
+    private static bool IsVideo(string name) => VideoExtensions.Contains(Path.GetExtension(name).ToLowerInvariant());
+
+    private string FolderStatus()
+    {
+        int videos = _allEntries.Count(e => !e.IsFolder);
+        string text = $"{videos} videos en {CurrentFolder}";
+        if (_fromSettingsFile > 0) text += $" ({_fromSettingsFile} en subcarpetas, según vrview.json)";
+        if (_onlyMarked) text += $"  ·  {_allEntries.Count(e => e.HasMarks)} con marcas";
+        return text;
+    }
+
+    /// <summary>
+    /// Reads the viewer's vrview.json of the open folder (in it or in a folder above): shows the marks of each
+    /// video and adds the videos it knows in subfolders, so a folder picked in the viewer is seen whole here.
+    /// </summary>
+    private async Task AddViewerMarksAsync(string folder)
+    {
+        _fromSettingsFile = 0;
+        (string Folder, string Relative, Core.FolderSettings Settings)? found;
+        try
+        {
+            found = await FindFolderSettingsAsync(folder);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return; // without the file the folder is shown as it is
+        }
+        if (found is not { } meta)
+            return;
+
+        var known = meta.Settings.VideosIn(meta.Relative)
+            .Where(v => IsVideo(v.RelativePath))
+            .ToDictionary(v => JoinPath(folder, v.RelativePath), v => (v.RelativePath, Marks: Core.FolderSettings.MarksOf(v.Entry)));
+        var shown = _allEntries.Select(e => e.FullPath).ToHashSet();
+        var nested = known.Where(k => k.Value.RelativePath.Contains('/') && !shown.Contains(k.Key)).Select(k => k.Key).ToList();
+        if (nested.Count > 0)
+        {
+            var found2 = _deviceMode
+                ? (await AdbService.StatAsync(nested)).Where(r => !r.IsFolder)
+                    .Select(r => new BrowserEntry(r.Name, r.FullPath, false, r.Size, r.Modified)).ToList()
+                : nested.Select(p => new FileInfo(p)).Where(f => f.Exists)
+                    .Select(f => new BrowserEntry(f.Name, f.FullName, false, f.Length, f.LastWriteTime)).ToList();
+            _allEntries.AddRange(found2);
+            _fromSettingsFile = found2.Count;
+        }
+        _allEntries = _allEntries.Select(e => !e.IsFolder && known.TryGetValue(e.FullPath, out var k)
+            ? e with { SubPath = k.RelativePath.Contains('/') ? k.RelativePath : null, Spots = k.Marks.Spots, Cuts = k.Marks.Cuts }
+            : e).ToList();
+    }
+
+    private string JoinPath(string folder, string relative) => _deviceMode
+        ? folder.TrimEnd('/') + "/" + relative
+        : Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    /// <summary>The nearest vrview.json in the folder or above it, with the folder's path relative to it.</summary>
+    private async Task<(string Folder, string Relative, Core.FolderSettings Settings)?> FindFolderSettingsAsync(string folder)
+    {
+        var candidates = new List<(string Folder, string Relative)>();
+        string relative = "";
+        string? current = folder;
+        for (int level = 0; current is not null && level < 8; level++)
+        {
+            candidates.Add((current, relative));
+            string name;
+            string? parent;
+            if (_deviceMode)
+            {
+                string trimmed = current.TrimEnd('/');
+                int slash = trimmed.LastIndexOf('/');
+                name = trimmed[(slash + 1)..];
+                parent = trimmed.Length == 0 ? null : slash > 0 ? trimmed[..slash] : "/";
+            }
+            else
+            {
+                name = Path.GetFileName(current.TrimEnd(Path.DirectorySeparatorChar));
+                parent = Directory.GetParent(current.TrimEnd(Path.DirectorySeparatorChar))?.FullName;
+            }
+            if (name.Length == 0) break;
+            relative = relative.Length == 0 ? name : name + "/" + relative;
+            current = parent;
+        }
+
+        string JsonOf(string dir) => _deviceMode
+            ? dir.TrimEnd('/') + "/" + Core.FolderSettings.FileName
+            : Path.Combine(dir, Core.FolderSettings.FileName);
+        var existing = _deviceMode
+            ? await AdbService.ExistingFilesAsync(candidates.Select(c => JsonOf(c.Folder)))
+            : candidates.Select(c => JsonOf(c.Folder)).Where(File.Exists).ToHashSet();
+        foreach (var (dir, rel) in candidates)
+        {
+            string json = JsonOf(dir);
+            if (!existing.Contains(json))
+                continue;
+            string text = _deviceMode
+                ? await AdbService.ReadTextAsync(json, Path.Combine(_cacheDir, "meta"))
+                : await File.ReadAllTextAsync(json);
+            return (dir, rel, Core.FolderSettings.Parse(text));
+        }
+        return null;
     }
 
     private void ApplySort()
     {
         // Folders always stay on top; the chosen key orders folders and videos separately.
-        IOrderedEnumerable<BrowserEntry> ordered = _allEntries.OrderByDescending(e => e.IsFolder);
+        var source = _onlyMarked ? _allEntries.Where(e => e.HasMarks) : _allEntries;
+        IOrderedEnumerable<BrowserEntry> ordered = source.OrderByDescending(e => e.IsFolder);
         ordered = (_sortKey, _sortDescending) switch
         {
             (1, false) => ordered.ThenBy(e => e.Modified),
@@ -146,6 +261,15 @@ public partial class MainWindow : Window
         // Newest and largest first are the useful defaults for date and size.
         _sortDescending = _sortKey != 0;
         ApplySort();
+    }
+
+    private void OnOnlyMarkedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (OnlyMarkedBox is null)
+            return; // Fired during InitializeComponent.
+        _onlyMarked = OnlyMarkedBox.IsChecked == true;
+        ApplySort();
+        SetStatus(FolderStatus());
     }
 
     private void OnSortDirection(object? sender, RoutedEventArgs e)

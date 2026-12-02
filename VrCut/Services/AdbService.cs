@@ -26,7 +26,24 @@ public static class AdbService
         string cmd = $"stat -c '%F|%s|%Y|%n' {Quote(folder)}/*";
         string text = await ProcessRunner.RunAsync("adb", ["shell", cmd], allowFailure: true);
 
+        return ParseStat(text).ToList();
+    }
+
+    /// <summary>Type, size and date of the given files (missing ones are left out), a few at a time.</summary>
+    public static async Task<List<RemoteEntry>> StatAsync(IEnumerable<string> paths)
+    {
         var result = new List<RemoteEntry>();
+        foreach (var chunk in paths.Chunk(40))
+        {
+            string cmd = "stat -c '%F|%s|%Y|%n' " + string.Join(' ', chunk.Select(Quote));
+            string text = await ProcessRunner.RunAsync("adb", ["shell", cmd], allowFailure: true);
+            result.AddRange(ParseStat(text));
+        }
+        return result;
+    }
+
+    private static IEnumerable<RemoteEntry> ParseStat(string text)
+    {
         foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.TrimEnd('\r').Split('|', 4);
@@ -34,9 +51,8 @@ public static class AdbService
                 continue;
             string path = parts[3];
             var modified = DateTimeOffset.FromUnixTimeSeconds(mtime).LocalDateTime;
-            result.Add(new RemoteEntry(path[(path.LastIndexOf('/') + 1)..], path, parts[0] == "directory", size, modified));
+            yield return new RemoteEntry(path[(path.LastIndexOf('/') + 1)..], path, parts[0] == "directory", size, modified);
         }
-        return result;
     }
 
     public static async Task RenameAsync(string path, string newName)

@@ -179,6 +179,22 @@ public sealed class FolderSettings
         foreach (var (k, v) in other.Videos) Videos.TryAdd(k, v);
     }
 
+    /// <summary>
+    /// The videos the file knows inside <paramref name="folder"/> (relative to the file's folder, "" = the file's
+    /// own folder), also in its subfolders: their key and their path relative to <paramref name="folder"/>.
+    /// </summary>
+    public IEnumerable<(string Key, string RelativePath, VideoEntry Entry)> VideosIn(string folder)
+    {
+        string prefix = folder.Trim('/').Length == 0 ? "" : folder.Trim('/') + "/";
+        foreach (var (key, entry) in Videos)
+            if (key.StartsWith(prefix, StringComparison.Ordinal) && key.Length > prefix.Length)
+                yield return (key, key[prefix.Length..], entry);
+    }
+
+    /// <summary>Number of spots ("marcas") and of parts marked for removal of a video.</summary>
+    public static (int Spots, int Cuts) MarksOf(VideoEntry entry) =>
+        (entry.Spots?.Count ?? 0, entry.Cuts?.Ranges?.Count ?? 0);
+
     /// <summary>"VR/sub/clip.mp4" → "VR/sub"; "clip.mp4" → "".</summary>
     public static string FolderOf(string relativePath)
     {

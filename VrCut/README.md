@@ -64,6 +64,15 @@ VrCut vuelve a leer `vrview.json` justo antes de escribirlo. VrView, a su vez, n
 volver a la app y recarga en lugar de sobrescribir; aun así, lo más seguro es tener VrView cerrado o
 en la lista mientras exportas.
 
+**En la lista de archivos**, VrCut lee el `vrview.json` de la carpeta abierta (o el de una carpeta de
+arriba):
+
+- cada video muestra sus **🔖 marcas** y sus **✂ partes marcadas para quitar** en el visor;
+- si el archivo está en una carpeta con subcarpetas (por ejemplo `MyVids/vrview.json` con los videos en
+  `MyVids/3d`), también aparecen los videos de las subcarpetas que el archivo conoce, con su ruta
+  (`3d/video.mp4`). Así la carpeta elegida en el visor se ve completa, aunque en su raíz no haya videos;
+- **🔖 Solo con marcas** deja solo los videos con marcas o cortes, los que quedan por cortar.
+
 ### Renombrar y borrar
 
 - **✏️ Renombrar** (F2 o clic derecho): el nombre aparece seleccionado sin la extensión.

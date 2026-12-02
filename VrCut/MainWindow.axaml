@@ -57,6 +57,10 @@
                   ToolTip.Tip="Cambiar orden ascendente / descendente" Click="OnSortDirection" />
         </Grid>
 
+        <CheckBox x:Name="OnlyMarkedBox" DockPanel.Dock="Top" Margin="6,0,6,6" IsCheckedChanged="OnOnlyMarkedChanged"
+                  Content="🔖 Solo con marcas"
+                  ToolTip.Tip="Solo los videos con marcas o partes marcadas para quitar en el visor (según vrview.json), también los de las subcarpetas" />
+
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="6,6,0,0">
           <Button x:Name="ImportButton" Classes="accent" HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center" IsEnabled="False"
@@ -79,9 +83,9 @@
           </ListBox.ContextMenu>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="local:BrowserEntry">
-              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding Name}">
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding Shown}">
                 <TextBlock Grid.RowSpan="2" Text="{Binding Icon}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding Shown}" TextTrimming="CharacterEllipsis" />
                 <TextBlock Grid.Column="1" Grid.Row="1" Text="{Binding DetailText}" Classes="hint" />
               </Grid>
             </DataTemplate>
