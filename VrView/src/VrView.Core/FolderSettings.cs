@@ -168,6 +168,17 @@ public sealed class FolderSettings
             if (!Profiles.ContainsKey($"{baseName} {i}")) return $"{baseName} {i}";
     }
 
+    /// <summary>
+    /// Adds what only <paramref name="other"/> has (profiles, folders, videos), keeping this one's own entries:
+    /// for a file found on disk after these settings were changed without it.
+    /// </summary>
+    public void AddMissing(FolderSettings other)
+    {
+        foreach (var (k, v) in other.Profiles) Profiles.TryAdd(k, v);
+        foreach (var (k, v) in other.Folders) Folders.TryAdd(k, v);
+        foreach (var (k, v) in other.Videos) Videos.TryAdd(k, v);
+    }
+
     /// <summary>"VR/sub/clip.mp4" → "VR/sub"; "clip.mp4" → "".</summary>
     public static string FolderOf(string relativePath)
     {

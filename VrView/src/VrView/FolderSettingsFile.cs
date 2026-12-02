@@ -24,6 +24,8 @@ internal sealed class FolderSettingsFile
     private readonly string _treeUri;
     private Uri? _document;
     private bool _dirty;
+    /// <summary>True once the folder's file was read (or seen not to exist): only then may it be overwritten.</summary>
+    private bool _loaded;
     // Date and size of the file as last read or written here.
     private (long Modified, long Size) _known = (0, -1);
 
@@ -105,6 +107,14 @@ internal sealed class FolderSettingsFile
             if (!_dirty || !CanWrite) return;
             try
             {
+                if (!_loaded || _document is null)
+                {
+                    // No file was seen when the folder was opened (or it could not be read). Look again before
+                    // writing, so its contents are kept and no second "vrview (1).json" is made next to it.
+                    var onDisk = Read();
+                    if (!_loaded) return; // still unreadable: try again on the next flush
+                    if (onDisk is not null) Data.AddMissing(onDisk);
+                }
                 _document ??= DocumentsContract.CreateDocument(_resolver,
                     DocumentsContract.BuildDocumentUriUsingTree(_tree, _rootId)!, "application/json", FolderSettings.FileName);
                 if (_document is null) return;
@@ -155,27 +165,46 @@ internal sealed class FolderSettingsFile
 
     private void Load()
     {
+        if (Read() is { } data) Data = data;
+    }
+
+    /// <summary>
+    /// Finds and reads the folder's file. Sets <see cref="_loaded"/> when the folder could be listed and the
+    /// file, if there is one, read; returns its settings, or null when there is no file or it could not be read.
+    /// </summary>
+    private FolderSettings? Read()
+    {
         try
         {
             var children = DocumentsContract.BuildChildDocumentsUriUsingTree(_tree, _rootId)!;
-            using var cursor = _resolver.Query(children,
-                new[] { DocumentsContract.Document.ColumnDocumentId, DocumentsContract.Document.ColumnDisplayName },
-                null, null, null);
-            while (cursor is not null && cursor.MoveToNext())
+            using (var cursor = _resolver.Query(children,
+                       new[] { DocumentsContract.Document.ColumnDocumentId, DocumentsContract.Document.ColumnDisplayName },
+                       null, null, null))
             {
-                if (cursor.GetString(1) != FolderSettings.FileName) continue;
-                _document = DocumentsContract.BuildDocumentUriUsingTree(_tree, cursor.GetString(0))!;
-                break;
+                if (cursor is null) return null; // the folder could not be listed
+                while (cursor.MoveToNext())
+                {
+                    if (cursor.GetString(1) != FolderSettings.FileName) continue;
+                    _document = DocumentsContract.BuildDocumentUriUsingTree(_tree, cursor.GetString(0))!;
+                    break;
+                }
             }
-            if (_document is null) return;
+            if (_document is null)
+            {
+                _loaded = true; // there is no file yet
+                return null;
+            }
             _known = Stamp();
             using var input = _resolver.OpenInputStream(_document)!;
             using var reader = new StreamReader(input, Encoding.UTF8);
-            Data = FolderSettings.Parse(reader.ReadToEnd());
+            var data = FolderSettings.Parse(reader.ReadToEnd());
+            _loaded = true;
+            return data;
         }
         catch (Exception ex) when (ex is Java.Lang.Exception or IOException)
         {
             Android.Util.Log.Warn("VrView", $"Could not read {FolderSettings.FileName}: {ex.Message}");
+            return null;
         }
     }
 }

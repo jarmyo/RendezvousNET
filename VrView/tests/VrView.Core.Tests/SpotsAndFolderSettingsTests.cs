@@ -138,4 +138,19 @@ public class TreeOfTests
         Assert.Null(MediaUtil.TreeOf("content://media/external/video/media/42"));
         Assert.Null(MediaUtil.TreeOf("content://com.android.providers.downloads.documents/document/msf%3A12"));
     }
+
+    [Fact]
+    public void AddMissing_keeps_own_entries_and_adds_the_others()
+    {
+        var mine = new FolderSettings();
+        mine.SetVideo("a.mp4", new VideoState { PositionMs = 5 });
+        var onDisk = new FolderSettings();
+        onDisk.SetVideo("a.mp4", new VideoState { PositionMs = 1 });
+        onDisk.SetVideo("b.mp4", new VideoState { PositionMs = 2 });
+        onDisk.SetFolderFormat("x.mp4", new VideoFormat(Projection.Dome180, StereoMode.SideBySide));
+        mine.AddMissing(onDisk);
+        Assert.Equal(5, mine.GetVideo("a.mp4")!.PositionMs);
+        Assert.Equal(2, mine.GetVideo("b.mp4")!.PositionMs);
+        Assert.NotNull(mine.GetFolderFormat("x.mp4"));
+    }
 }
