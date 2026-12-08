@@ -118,22 +118,46 @@ public class DriftCorrectorTests
         var c = new DriftCorrector();
         double driftPerSec = 1.5 * Deg / 60;
         float g0 = 0.5f;
-        // Phone on a table for 20 s, then worn for 10 minutes without a compass.
+        // Phone on a table for 40 s, then worn for 10 minutes without a compass.
         double lastErr = 0, errAtStart = double.NaN;
-        for (int i = 0; i <= 100 * 620; i++)
+        for (int i = 0; i <= 100 * 640; i++)
         {
             double t = i / 100.0;
-            var head = Head(t, still: t < 20);
+            var head = Head(t, still: t < 40);
             var game = Yawed((float)(g0 + driftPerSec * t), head);
             c.UpdateGame(game, t);
             double err = YawDiffDeg(Yawed(c.CorrectionRad, game), Yawed(g0, head));
-            if (t >= 20 && double.IsNaN(errAtStart)) errAtStart = err;
+            if (t >= 40 && double.IsNaN(errAtStart)) errAtStart = err;
             lastErr = err;
         }
         var status = c.Status(TrackingMode.GyroOnly, false);
         Assert.InRange(status.BiasDegPerMin, 1.3f, 1.7f);
         // Uncorrected it would have moved 15° in those 10 minutes.
         Assert.InRange(lastErr - errAtStart, -1.0, 1.0);
+    }
+
+    /// <summary>
+    /// Worn while watching: the head is almost still (a faint tremor) but every half minute it
+    /// slowly turns a little to the same side, e.g. following the picture. The gyroscope is perfect
+    /// and the compass paused, so the view must not move at all. Learning those slow turns as gyro
+    /// error made the picture slide sideways a bit more every time, always in the same direction.
+    /// </summary>
+    [Fact]
+    public void Slow_head_turns_while_worn_are_not_taken_for_gyro_error()
+    {
+        var c = new DriftCorrector();
+        double maxErr = 0;
+        for (int i = 0; i <= 100 * 600; i++) // 10 minutes
+        {
+            double t = i / 100.0;
+            double cycle = t % 30, turns = Math.Floor(t / 30);
+            // 1.5° over 8 s (0.19°/s), then 22 s still; plus a 0.01° tremor at 4 Hz.
+            double yawDeg = 1.5 * turns + 1.5 * Math.Min(cycle, 8) / 8 + 0.01 * Math.Sin(2 * Math.PI * 4 * t);
+            var head = Rot((float)(yawDeg * Deg), 0.1f, 0.02f);
+            c.UpdateGame(head, t);
+            maxErr = Math.Max(maxErr, Math.Abs(c.CorrectionRad / Deg));
+        }
+        Assert.True(maxErr < 0.5, $"the view moved {maxErr:0.0}° by itself");
     }
 
     [Fact]

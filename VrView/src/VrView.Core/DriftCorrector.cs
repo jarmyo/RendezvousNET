@@ -46,14 +46,22 @@ public sealed class DriftCorrector
     public float MaxCorrectionDegPerSec { get; set; } = 1f;
     /// <summary>A compass reading this far from the current estimate is treated as a disturbance.</summary>
     public float DisturbanceDeg { get; set; } = 20f;
-    /// <summary>Angular speed below which the phone counts as still (degrees per second).</summary>
-    public float StillSpeedDeg { get; set; } = 1.2f;
-    /// <summary>Stillness needed before the gyro bias is measured (seconds).</summary>
-    public float StillSeconds { get; set; } = 3f;
+    /// <summary>Angular speed below which the phone counts as lying still (degrees per second).</summary>
+    public float StillSpeedDeg { get; set; } = 0.3f;
+    /// <summary>Same, during an explicit calibration (the user is holding it still on purpose).</summary>
+    public float CalibrationSpeedDeg { get; set; } = 2.4f;
+    /// <summary>Stillness needed before the gyro bias is measured automatically (seconds).</summary>
+    public float StillSeconds { get; set; } = 15f;
+    /// <summary>The yaw of a resting phone stays this close to a straight line (degrees, RMS).</summary>
+    public float MaxRestResidualDeg { get; set; } = 0.02f;
     /// <summary>Length of an explicit calibration (seconds).</summary>
     public float CalibrationSeconds { get; set; } = 5f;
 
     private const float MaxBiasDegPerMin = 15f;
+    // Real gyro error left by the sensor's own fusion is small: a faster "drift" is the user moving.
+    private const float MaxAutoBiasDegPerMin = 4f;
+    // Each automatic re-estimate (once per second at rest) moves the bias this fraction of the way.
+    private const double AutoWeight = 0.2;
     private const float RebaseAfterSeconds = 15f;
 
     // Gyro bias (rad/s of yaw drift) and its accumulated correction.
@@ -87,6 +95,20 @@ public sealed class DriftCorrector
     // Drift meter: once per second, the raw (compass − gyro) yaw difference.
     private readonly Queue<(double T, double Diff)> _driftSamples = new();
     private double _lastDriftSampleTime = double.NaN, _rawDiffUnwrapped, _lastRawDiff = double.NaN;
+
+    // Diagnostics: peak angular speed since the last report and the last raw compass difference.
+    private double _peakSpeed, _lastRawDiffForLog = double.NaN;
+
+    /// <summary>One line for the log: what the filter believes and why. Resets the peak speed.</summary>
+    public string Diagnostics()
+    {
+        string line = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"yaw={_rawYaw / VrMath.Deg2Rad:0.00}° bias={_bias * 60 / VrMath.Deg2Rad:0.00}°/min biasCorr={_biasCorrection / VrMath.Deg2Rad:0.00}° " +
+            $"compassCorr={(_hasOffset ? (_offset - _base) / VrMath.Deg2Rad : 0):0.00}° compassOk={_compassOk} rawDiff={_lastRawDiffForLog / VrMath.Deg2Rad:0.0}° " +
+            $"still={_stillFor:0.0}s peak={_peakSpeed / VrMath.Deg2Rad:0.000}°/s");
+        _peakSpeed = 0;
+        return line;
+    }
 
     /// <summary>Yaw correction to apply to the game rotation (radians, about world Z).</summary>
     public float CorrectionRad => (float)(_biasCorrection + (_hasOffset ? _offset - _base : 0));
@@ -150,6 +172,7 @@ public sealed class DriftCorrector
         rotation.CopyTo(_lastGame);
         _lastGameTime = time;
         _rawYaw += yawStep;
+        _peakSpeed = Math.Max(_peakSpeed, angle / dt);
 
         _biasCorrection -= _bias * dt;
         UpdateStillness(angle / dt, time, (float)dt);
@@ -168,6 +191,7 @@ public sealed class DriftCorrector
         Span<double> d = stackalloc double[9];
         Rotation3.MultiplyTransposed(absolute, game, d);
         double rawDiff = Math.Atan2(d[3], d[0]);
+        _lastRawDiffForLog = rawDiff;
         SampleDrift(rawDiff, time);
 
         if (!reliable)
@@ -213,7 +237,7 @@ public sealed class DriftCorrector
 
     private void UpdateStillness(double speedRadPerSec, double time, float dt)
     {
-        float threshold = StillSpeedDeg * (_calibrating ? 2f : 1f) * VrMath.Deg2Rad;
+        float threshold = (_calibrating ? CalibrationSpeedDeg : StillSpeedDeg) * VrMath.Deg2Rad;
         if (speedRadPerSec > threshold)
         {
             _still.Clear();
@@ -228,21 +252,50 @@ public sealed class DriftCorrector
         if (_still.Count > 0 && time - _still[0].T > 60) _still.RemoveAt(0);
 
         bool calibrationDone = _calibrating && _calibrationElapsed >= CalibrationSeconds;
-        if (_stillFor < StillSeconds && !calibrationDone) return;
-        // Re-estimate once per second of stillness (and when a calibration completes).
-        if (!calibrationDone && _still.Count > 1 && (int)(_stillFor) == (int)(_stillFor - dt)) return;
-
-        double slope = Slope(_still);
-        double max = MaxBiasDegPerMin * VrMath.Deg2Rad / 60;
-        if (Math.Abs(slope) <= max)
+        if (calibrationDone)
         {
-            // A longer window is a better measurement: trust it more.
-            double weight = Math.Clamp(_stillFor / 20.0, 0.25, 1.0);
-            if (calibrationDone || !_biasMeasured) weight = 1;
-            _bias += (slope - _bias) * weight;
-            _biasMeasured = true;
+            // Explicit calibration: the user put the phone down on purpose, trust the measurement.
+            double measured = Slope(_still);
+            if (Math.Abs(measured) <= MaxBiasDegPerMin * VrMath.Deg2Rad / 60)
+            {
+                _bias = measured;
+                _biasMeasured = true;
+            }
+            _calibrating = false;
+            return;
         }
-        if (calibrationDone) _calibrating = false;
+        if (_calibrating || _stillFor < StillSeconds) return;
+        // Re-estimate once per second of stillness.
+        if ((int)_stillFor == (int)(_stillFor - dt)) return;
+
+        // Automatic: only when the phone is really lying still (on a table), never while worn. A head
+        // that looks still turns slowly now and then; taking that for gyro error made the picture
+        // slide sideways, always the same way. A resting phone turns at a steady tiny rate, so
+        // its yaw is a straight line; a head's is not.
+        double slope = Slope(_still);
+        if (Math.Abs(slope) > MaxAutoBiasDegPerMin * VrMath.Deg2Rad / 60) return;
+        if (Residual(_still, slope) > MaxRestResidualDeg * VrMath.Deg2Rad) return;
+        double weight = _biasMeasured ? AutoWeight : 1;
+        _bias += (slope - _bias) * weight;
+        _biasMeasured = true;
+    }
+
+    /// <summary>Root-mean-square distance of the samples from the fitted line (radians).</summary>
+    private static double Residual(IReadOnlyList<(double T, double Y)> samples, double slope)
+    {
+        int n = samples.Count;
+        if (n < 2) return 0;
+        double t0 = samples[0].T, mt = 0, my = 0;
+        foreach (var (t, y) in samples) { mt += t - t0; my += y; }
+        mt /= n;
+        my /= n;
+        double sum = 0;
+        foreach (var (t, y) in samples)
+        {
+            double e = y - (my + slope * (t - t0 - mt));
+            sum += e * e;
+        }
+        return Math.Sqrt(sum / n);
     }
 
     private void SampleDrift(double rawDiff, double time)

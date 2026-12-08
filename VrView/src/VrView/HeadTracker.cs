@@ -24,6 +24,7 @@ internal sealed class HeadTracker : Java.Lang.Object, ISensorEventListener
     private bool _hasData, _hasGame, _absReliable = true;
     private TrackingMode _mode = TrackingMode.AntiDrift;
     private bool _running;
+    private double _lastLog = double.NaN;
 
     /// <summary>Surface.ROTATION_* value of the display (0..3); updated by the activity.</summary>
     public volatile int DisplayRotation = 1;
@@ -116,6 +117,11 @@ internal sealed class HeadTracker : Java.Lang.Object, ISensorEventListener
                 SensorManager.GetRotationMatrixFromVector(_gameMatrix, v);
                 _hasGame = true;
                 _corrector.UpdateGame(_gameMatrix, time);
+                if (double.IsNaN(_lastLog) || time - _lastLog >= 5)
+                {
+                    _lastLog = time;
+                    Android.Util.Log.Info("VrView.Track", $"{mode} absReliable={_absReliable} {_corrector.Diagnostics()}");
+                }
                 Array.Copy(_gameMatrix, _latest, 9);
                 Rotation3.ApplyYaw(_corrector.CorrectionRad, _latest);
                 _hasData = true;
