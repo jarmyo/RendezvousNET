@@ -148,7 +148,8 @@ public sealed record UiState(
     string Storage,
     int CalibrationStep,
     EditModel? Edit = null,
-    DeleteModel? Delete = null)
+    DeleteModel? Delete = null,
+    MoveModel? Move = null)
 {
     public EditModel EditOrOff => Edit ?? EditModel.Off;
 }
@@ -158,4 +159,14 @@ public sealed record UiState(
 /// <paramref name="TrashAsks"/>: Android then asks on the phone's screen (outside the headset), unless the app
 /// may manage media (<paramref name="CanAllow"/>: that permission can be given in the phone's settings).
 /// </summary>
+/// <summary>
+/// Where the playing video can be moved: the folders of the chosen folder ("" = the chosen folder itself,
+/// shown as <paramref name="RootName"/>), without the one it is in.
+/// </summary>
+public sealed record MoveModel(string Name, string RootName, IReadOnlyList<string> Folders, int Page = 0)
+{
+    public const int PerPage = 10;
+    public int PageCount => Math.Max(1, (Folders.Count + PerPage - 1) / PerPage);
+}
+
 public sealed record DeleteModel(string Name, bool Trash, bool TrashAsks, bool CanAllow);

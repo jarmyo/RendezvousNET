@@ -25,6 +25,7 @@ public static partial class Windows
         WindowKind.Calibration => Calibration(s),
         WindowKind.Cuts => Cuts(s),
         WindowKind.Delete when s.Delete is not null => DeleteVideo(s.Delete),
+        WindowKind.Move when s.Move is not null => MoveVideo(s.Move),
         _ => s.EditOrOff.On ? EditPlayer(s) : Player(s),
     };
 
@@ -328,11 +329,43 @@ public static partial class Windows
             float y = top + i / 2 * h;
             e.Add(new UiElement(UiKind.Info, MenuAction.None, new UiRect(0.04f, y, 0.96f, y + h)) { Text = s.Info[i], Detail = s.Info[i + 1] });
         }
-        e.Add(Btn(MenuAction.Back, T("Back")).At(new UiRect(0.04f, 0.89f, 0.30f, 0.97f)));
-        e.Add(Btn(MenuAction.Open, T("Edit format"), (int)WindowKind.Format).At(new UiRect(0.32f, 0.89f, 0.58f, 0.97f)));
-        e.Add(Btn(MenuAction.DeleteVideo, T("🗑 Delete video")).At(new UiRect(0.70f, 0.89f, 0.96f, 0.97f)) with { Danger = true });
+        e.Add(Btn(MenuAction.Back, T("Back")).At(new UiRect(0.04f, 0.89f, 0.25f, 0.97f)));
+        e.Add(Btn(MenuAction.Open, T("Edit format"), (int)WindowKind.Format).At(new UiRect(0.27f, 0.89f, 0.50f, 0.97f)));
+        e.Add(Btn(MenuAction.MoveVideo, T("📁 Move")).At(new UiRect(0.52f, 0.89f, 0.73f, 0.97f)));
+        e.Add(Btn(MenuAction.DeleteVideo, T("🗑 Delete video")).At(new UiRect(0.75f, 0.89f, 0.96f, 0.97f)) with { Danger = true });
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Info, T("Information"), s.Player.Title, aspect, e) { Width = width };
+    }
+
+    /// <summary>Folders to move the playing video to, a page at a time.</summary>
+    private static UiWindow MoveVideo(MoveModel m)
+    {
+        const float aspect = 1.9f, width = 2.2f;
+        int page = Math.Clamp(m.Page, 0, m.PageCount - 1);
+        var e = new List<UiElement>();
+        var shown = m.Folders.Skip(page * MoveModel.PerPage).Take(MoveModel.PerPage).ToList();
+        for (int i = 0; i < shown.Count; i++)
+        {
+            int col = i % 2, row = i / 2;
+            float x0 = 0.03f + col * 0.475f, y0 = 0.17f + row * 0.125f;
+            string folder = shown[i];
+            e.Add(new UiElement(UiKind.Button, MenuAction.MoveTo, new UiRect(x0, y0, x0 + 0.465f, y0 + 0.11f))
+            {
+                Text = folder.Length == 0 ? "📁 " + m.RootName : "📁 " + folder, Arg = page * MoveModel.PerPage + i,
+            });
+        }
+        if (shown.Count == 0)
+            e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.3f, 0.95f, 0.5f))
+            {
+                Text = T("No other folders"),
+                Detail = T("Create folders inside the chosen one (with the phone's Files app) to sort the videos."),
+            });
+        e.AddRange(Row(0.82f, 0.95f, 0.03f, 0.97f,
+            Btn(MenuAction.MovePage, T("◀ Page"), -1) with { Enabled = page > 0 },
+            Btn(MenuAction.MovePage, T("Page ▶"), 1) with { Enabled = page < m.PageCount - 1 },
+            Btn(MenuAction.Back, T("Cancel"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Move, T("Move to…"), m.Name, aspect, e) { Width = width };
     }
 
     /// <summary>Asks before deleting the playing video, inside the headset (Android's own dialog is not seen there).</summary>

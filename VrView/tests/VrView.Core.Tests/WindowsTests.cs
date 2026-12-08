@@ -27,7 +27,8 @@ public class WindowsTests
         "Viajes/vrview.json",
         2,
         null,
-        w == WindowKind.Delete ? new DeleteModel("clip.mp4", Trash: true, TrashAsks: true, CanAllow: true) : null);
+        w == WindowKind.Delete ? new DeleteModel("clip.mp4", Trash: true, TrashAsks: true, CanAllow: true) : null,
+        w == WindowKind.Move ? new MoveModel("clip.mp4", "MyVids", ["", "3d", "porn2d", "3d/old"]) : null);
 
     [Theory]
     [InlineData(false, false, false)]

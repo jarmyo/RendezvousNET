@@ -40,10 +40,12 @@ public enum MenuAction
     WebDialogOk, WebDialogCancel,
     // Deleting the playing video (from its confirmation window)
     DeleteToTrash, DeletePermanently, AllowSilentTrash,
+    // Moving the playing video to another folder of the chosen one (MoveTo: Arg = folder index)
+    MoveVideo, MoveTo, MovePage,
 }
 
 /// <summary>The windows of the VR interface (and of the touch overlay).</summary>
-public enum WindowKind { Player, Format, Spots, Info, Settings, Library, Horizon, Calibration, Tracks, Cuts, Browser, Delete }
+public enum WindowKind { Player, Format, Spots, Info, Settings, Library, Horizon, Calibration, Tracks, Cuts, Browser, Delete, Move }
 
 /// <summary>How an element looks and reacts.</summary>
 public enum UiKind

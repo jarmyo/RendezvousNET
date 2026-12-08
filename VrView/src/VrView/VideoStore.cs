@@ -74,6 +74,9 @@ internal sealed class VideoStore(Context context, AppSettings settings)
         return ok;
     }
 
+    /// <summary>Follows a video moved to <paramref name="newName"/> (relative to the chosen folder) in vrview.json.</summary>
+    public void MoveVideo(MediaItem item, string newName) => Change(item, d => d.MoveVideo(item.Name, newName), true);
+
     /// <summary>Where this video's settings are kept, for the Info window.</summary>
     public string StorageText(MediaItem item) => File(item) switch
     {

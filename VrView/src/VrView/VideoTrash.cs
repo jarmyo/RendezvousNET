@@ -112,6 +112,9 @@ internal static class VideoTrash
         return true;
     }
 
+    /// <summary>A video of a folder was moved or renamed: the video list reads its folder again.</summary>
+    public static void Changed() => Version++;
+
     private static void Finished(string message, Action<string> notify, Action deleted)
     {
         Version++;

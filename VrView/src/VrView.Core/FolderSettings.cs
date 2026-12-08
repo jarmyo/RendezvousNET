@@ -191,6 +191,21 @@ public sealed class FolderSettings
                 yield return (key, key[prefix.Length..], entry);
     }
 
+    /// <summary>
+    /// Follows a video moved inside the folder: its entry (position, spots, cuts, horizon, format) goes to the
+    /// new path. An entry already at the new path is replaced. False when there was nothing to move.
+    /// </summary>
+    public bool MoveVideo(string fromPath, string toPath)
+    {
+        if (fromPath == toPath || !Videos.Remove(fromPath, out var entry)) return false;
+        Videos[toPath] = entry;
+        return true;
+    }
+
+    /// <summary>"3d" + "clip.mp4" → "3d/clip.mp4"; "" + "clip.mp4" → "clip.mp4".</summary>
+    public static string JoinPath(string folder, string fileName) =>
+        folder.Trim('/').Length == 0 ? fileName : folder.Trim('/') + "/" + fileName;
+
     /// <summary>Number of spots ("marcas") and of parts marked for removal of a video.</summary>
     public static (int Spots, int Cuts) MarksOf(VideoEntry entry) =>
         (entry.Spots?.Count ?? 0, entry.Cuts?.Ranges?.Count ?? 0);

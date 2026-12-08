@@ -2,6 +2,7 @@ using System.Globalization;
 using Android.App;
 using Android.Graphics;
 using Android.Media;
+using Android.Provider;
 using Android.Views;
 using Android.Widget;
 using VrView.Core;
@@ -144,6 +145,11 @@ public partial class PlayerActivity
             case MenuAction.SetHorizon: StartHorizonCapture(); return;
             case MenuAction.RecenterAim: StartCenterCapture(); return;
             case MenuAction.DeleteVideo: AskDeleteCurrentVideo(source); return;
+            case MenuAction.MoveVideo: AskMoveCurrentVideo(source); return;
+            case MenuAction.MoveTo: MoveCurrentVideo(arg); return;
+            case MenuAction.MovePage:
+                if (_moveModel is { } mm) _moveModel = mm with { Page = Math.Clamp(mm.Page + arg, 0, mm.PageCount - 1) };
+                break;
             case MenuAction.DeleteToTrash: DeleteCurrentVideo(toTrash: true); return;
             case MenuAction.DeletePermanently: DeleteCurrentVideo(toTrash: false); return;
             case MenuAction.AllowSilentTrash:
@@ -277,6 +283,71 @@ public partial class PlayerActivity
     }
 
     private DeleteModel? _deleteModel;
+    private MoveModel? _moveModel;
+    private List<(string Path, string Id)> _moveFolders = [];
+    private string? _moveSourceId;
+
+    /// <summary>Lists, in a window of the viewer, the folders the playing video can be moved to.</summary>
+    private void AskMoveCurrentVideo(Source source)
+    {
+        if (Current is not { } item || MediaUtil.TreeOf(item.Location) is not { } tree)
+        {
+            Notify(T("Only videos of a chosen folder can be moved"));
+            return;
+        }
+        var treeUri = Uri.Parse(tree)!;
+        string here = FolderSettings.FolderOf(item.Name);
+        var all = FolderScanner.Folders(ContentResolver!, treeUri);
+        _moveSourceId = all.FirstOrDefault(f => f.Path == here).Id;
+        _moveFolders = all.Where(f => f.Path != here).ToList();
+        _moveModel = new MoveModel(System.IO.Path.GetFileName(item.Name), FolderScanner.FolderName(ContentResolver!, treeUri),
+            _moveFolders.Select(f => f.Path).ToList());
+        OpenWindow(WindowKind.Move, source);
+    }
+
+    /// <summary>
+    /// Moves the playing video to another folder of the chosen one (a rename on the phone, nothing is
+    /// copied), takes its data in vrview.json along, and goes on playing it from where it was.
+    /// </summary>
+    private void MoveCurrentVideo(int index)
+    {
+        if (Current is not { } item || index < 0 || index >= _moveFolders.Count || _moveSourceId is null ||
+            MediaUtil.TreeOf(item.Location) is not { } tree) return;
+        var (folder, folderId) = _moveFolders[index];
+        var treeUri = Uri.Parse(tree)!;
+        string name = System.IO.Path.GetFileName(item.Name);
+        string label = folder.Length == 0 ? _moveModel?.RootName ?? "" : folder;
+        if (FolderScanner.HasChild(ContentResolver!, treeUri, folderId, name))
+        {
+            Notify(F("There is already a video with that name in {0}", label), longer: true);
+            return;
+        }
+        SaveCurrentPosition();
+        ReleasePlayer(); // the position is saved; nothing more is written under the old name
+        try
+        {
+            var moved = DocumentsContract.MoveDocument(ContentResolver!, Uri.Parse(item.Location)!,
+                DocumentsContract.BuildDocumentUriUsingTree(treeUri, _moveSourceId)!,
+                DocumentsContract.BuildDocumentUriUsingTree(treeUri, folderId)!) ?? throw new Java.IO.IOException(name);
+            string newName = FolderSettings.JoinPath(folder, name);
+            _store.MoveVideo(item, newName);
+            var newItem = item with { Location = moved.ToString()!, Name = newName };
+            if (_settings.LastVideoUri == item.Location) _settings.LastVideoUri = newItem.Location;
+            if (_library is { } lib)
+                lib.Items = lib.Items.Select(i => i.Location == item.Location ? newItem : i).ToList();
+            var items = _playlist.Items.Select(i => i.Location == item.Location ? newItem : i).ToList();
+            _playlist = new Playlist(items, Math.Max(0, _playlist.CurrentIndex), _settings.Shuffle, _settings.Repeat);
+            VideoTrash.Changed();
+            Notify(F("Moved to {0}", label));
+        }
+        catch (Java.Lang.Exception ex)
+        {
+            Notify(F("Could not move the video: {0}", ex.Message), longer: true);
+        }
+        CloseWindow(all: true);
+        _stateItem = null; // the old name is gone: OpenCurrent must not save under it
+        OpenCurrent();
+    }
 
     /// <summary>Asks, in a window of the viewer, before deleting the playing video.</summary>
     private void AskDeleteCurrentVideo(Source source)
@@ -1002,7 +1073,8 @@ public partial class PlayerActivity
             new TracksModel(_audioTracks.Select(a => a.Label).ToArray(), _selectedAudio,
                 _subtitleTracks.Select(s => s.Label).ToArray(), _selectedSubtitle),
             ProfileNames(), item is null ? "" : _store.StorageText(item), _calibrationStep, BuildEditModel(duration),
-            top == WindowKind.Delete ? _deleteModel : null);
+            top == WindowKind.Delete ? _deleteModel : null,
+            top == WindowKind.Move ? _moveModel : null);
         var window = Windows.Build(state);
         if (!Windows.SameContent(window, _ui)) _ui = window;
         if (_touchWindows)

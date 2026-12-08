@@ -179,4 +179,16 @@ public class TreeOfTests
         Assert.Equal(90_000 + 100_000, FolderSettings.RemovedMsOf(entry));
         Assert.Equal(0, FolderSettings.RemovedMsOf(new VideoEntry()));
     }
+
+    [Fact]
+    public void MoveVideo_takes_the_entry_to_the_new_path()
+    {
+        var s = new FolderSettings();
+        s.SetVideo("3d/a.mp4", new VideoState { PositionMs = 7, Spots = [1000] });
+        Assert.True(s.MoveVideo("3d/a.mp4", FolderSettings.JoinPath("porn2d", "a.mp4")));
+        Assert.Null(s.GetVideo("3d/a.mp4"));
+        Assert.Equal([1000L], s.GetVideo("porn2d/a.mp4")!.Spots);
+        Assert.False(s.MoveVideo("3d/missing.mp4", "x.mp4"));
+        Assert.Equal("a.mp4", FolderSettings.JoinPath("", "a.mp4"));
+    }
 }

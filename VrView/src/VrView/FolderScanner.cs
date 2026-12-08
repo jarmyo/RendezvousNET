@@ -88,6 +88,31 @@ internal static class FolderScanner
     }
 
     /// <summary>Display name of the picked folder (falls back to the last path segment).</summary>
+    /// <summary>
+    /// The folders of a picked folder as paths relative to it ("" = the folder itself) with their document ids,
+    /// down to <paramref name="maxDepth"/> levels; hidden ones are left out.
+    /// </summary>
+    public static List<(string Path, string Id)> Folders(ContentResolver resolver, Uri treeUri, int maxDepth = 3)
+    {
+        var result = new List<(string Path, string Id)>();
+        void Walk(string id, string path, int depth)
+        {
+            result.Add((path, id));
+            if (depth >= maxDepth) return;
+            var dirs = Children(resolver, treeUri, id).Where(c => c.IsDir && !c.Name.StartsWith('.'))
+                .OrderBy(c => c.Name, NaturalStringComparer.Instance);
+            foreach (var c in dirs)
+                Walk(c.Id, path.Length == 0 ? c.Name : path + "/" + c.Name, depth + 1);
+        }
+        try { Walk(DocumentsContract.GetTreeDocumentId(treeUri)!, "", 0); }
+        catch (Java.Lang.Exception) { }
+        return result;
+    }
+
+    /// <summary>True when the folder <paramref name="folderId"/> already has something called <paramref name="name"/>.</summary>
+    public static bool HasChild(ContentResolver resolver, Uri treeUri, string folderId, string name) =>
+        Children(resolver, treeUri, folderId).Any(c => c.Name == name);
+
     public static string FolderName(ContentResolver resolver, Uri treeUri)
     {
         try
