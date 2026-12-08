@@ -523,7 +523,7 @@ internal static class Translations
         { "🔖 Bookmarks ({0})", ("🔖 Marcas ({0})", "🔖 Repères ({0})", "🔖 Marken ({0})") },
         { "🗑 Delete bookmark", ("🗑 Borrar marca", "🗑 Supprimer le repère", "🗑 Marke löschen") },
         { "🗑 Delete cut", ("🗑 Borrar corte", "🗑 Supprimer la coupe", "🗑 Schnitt löschen") },
-        { "🧹 Forget its data", ("🧹 Olvidar sus datos", "🧹 Oublier ses données", "🧹 Daten vergessen") },
+        { "🧹 Forget its data", ("🧹 Olvidar datos", "🧹 Oublier ses données", "🧹 Daten vergessen") },
         { "Choose another folder…", ("Elegir otra carpeta…", "Choisir un autre dossier…", "Anderen Ordner wählen…") },
         { "Show", ("Mostrar", "Afficher", "Anzeigen") },
         { "Show: {0}", ("Mostrar: {0}", "Afficher : {0}", "Anzeigen: {0}") },

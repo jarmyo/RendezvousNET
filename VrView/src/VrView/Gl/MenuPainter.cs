@@ -110,6 +110,8 @@ internal sealed class MenuPainter : IDisposable
         _fill.Color = !e.Enabled ? DisabledColor
             : hover ? (e.Danger ? Danger : Accent)
             : e.Active ? (e.Danger ? Color.Argb(255, 110, 38, 38) : ActiveColor)
+            // Red buttons look red before you look at them (they also need a longer gaze).
+            : e.Danger ? Color.Argb(255, 78, 34, 36)
             : tab ? Color.Argb(255, 30, 40, 50) : ButtonColor;
         float radius = 0.022f * px;
         c.DrawRoundRect(r, radius, radius, _fill);

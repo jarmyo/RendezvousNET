@@ -716,7 +716,8 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         seekFrame.AddView(_seekBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.CenterVertical));
         _spotMarks = new SpotMarksView(this, _seekBar);
         seekFrame.AddView(_spotMarks, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-        seekRow.AddView(seekFrame, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        // Fixed height: the marks view has no size of its own and would take the whole screen.
+        seekRow.AddView(seekFrame, new LinearLayout.LayoutParams(0, Dp(40), 1f));
         seekRow.AddView(_durationText);
         _overlay.AddView(seekRow);
 
