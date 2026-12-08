@@ -142,7 +142,7 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         {
             _settings.StereoView = false;
             PushConfig();
-            Toast.MakeText(this, T("This phone has no gyroscope: drag with your finger to look around."), ToastLength.Long)!.Show();
+            Notify(T("This phone has no gyroscope: drag with your finger to look around."), longer: true);
         }
         ShowOverlay(!_settings.StereoView);
     }
@@ -308,20 +308,22 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         SaveVideoState();
         PushConfig();
         RefreshUi();
-        Toast.MakeText(this, T("Horizon set"), ToastLength.Short)!.Show();
+        Notify(T("Horizon set"));
     });
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
         VideoTrash.HandleResult(this, requestCode, resultCode);
+        // Returning from Android's trash confirmation (or the settings page): refresh what deleting can do.
+        if (TopWindow == WindowKind.Delete && Current is { } item) _deleteModel = VideoTrash.Options(this, item);
     }
 
     public void OnCenterCaptured() => RunOnUiThread(() =>
-        Toast.MakeText(this, T("Center set"), ToastLength.Short)!.Show());
+        Notify(T("Center set")));
 
     public void OnCaptureCancelled(bool centering) => RunOnUiThread(() =>
-        Toast.MakeText(this, centering ? T("Recentering canceled") : T("Horizon adjustment canceled"), ToastLength.Short)!.Show());
+        Notify(centering ? T("Recentering canceled") : T("Horizon adjustment canceled")));
 
     /// <summary>vrview.json was rewritten outside the app (VrCut moved the spots after cutting the video).</summary>
     private void OnFolderFileChanged(string tree) => _handler.Post(() =>
@@ -330,9 +332,29 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         // The video itself may have been replaced too: open it again without saving the old state.
         ReleasePlayer();
         _library = null;
-        Toast.MakeText(this, F("{0} changed outside the app (VrCut): bookmarks and cuts reloaded", FolderSettings.FileName), ToastLength.Long)!.Show();
+        Notify(F("{0} changed outside the app (VrCut): bookmarks and cuts reloaded", FolderSettings.FileName), longer: true);
         if (_surface is not null) OpenCurrent();
     });
+
+    // ---- Messages ----
+
+    private int _noticeId;
+
+    /// <summary>
+    /// Shows a short message: inside the headset, in both eyes, while the VR view is on; as a toast on the
+    /// phone's screen otherwise (flat view, or windows opened by touch).
+    /// </summary>
+    private void Notify(string text, bool longer = false)
+    {
+        if (!_settings.StereoView || (_touchWindows && TopWindow is not null))
+        {
+            Toast.MakeText(this, text, longer ? ToastLength.Long : ToastLength.Short)!.Show();
+            return;
+        }
+        int id = ++_noticeId;
+        _renderer.Notice = text;
+        _handler.PostDelayed(() => { if (id == _noticeId) _renderer.Notice = null; }, longer ? 4500 : 2500);
+    }
 
     // ---- Playback ----
 
@@ -365,7 +387,7 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         RefreshFormat();
         SpotsChanged();
         if (_store.IsReadOnlyFolder(item))
-            Toast.MakeText(this, T("To save vrview.json in the folder, choose it again in the list."), ToastLength.Long)!.Show();
+            Notify(T("To save vrview.json in the folder, choose it again in the list."), longer: true);
         if (_openedOnce && _settings.AutoRecenter) _renderer.RequestRecenter(yawOnly: true);
         _openedOnce = true;
         _prepared = false;
@@ -493,7 +515,7 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         _prepared = false;
         _consecutiveErrors++;
         string hint = Current is { IsRemote: true } ? ". " + T("If it is a web video, its link may have expired: open it again from its page in the browser") : "";
-        Toast.MakeText(this, F("Cannot play “{0}” ({1})", Current?.Name, detail) + hint, ToastLength.Long)!.Show();
+        Notify(F("Cannot play “{0}” ({1})", Current?.Name, detail) + hint, longer: true);
         if (_playlist.Count > 1 && _consecutiveErrors < _playlist.Count)
         {
             _handler.PostDelayed(() =>

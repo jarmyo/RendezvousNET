@@ -38,10 +38,12 @@ public enum MenuAction
     WebOption, WebOptionsPage,
     // VR browser: a message of the page (alert / confirm)
     WebDialogOk, WebDialogCancel,
+    // Deleting the playing video (from its confirmation window)
+    DeleteToTrash, DeletePermanently, AllowSilentTrash,
 }
 
 /// <summary>The windows of the VR interface (and of the touch overlay).</summary>
-public enum WindowKind { Player, Format, Spots, Info, Settings, Library, Horizon, Calibration, Tracks, Cuts, Browser }
+public enum WindowKind { Player, Format, Spots, Info, Settings, Library, Horizon, Calibration, Tracks, Cuts, Browser, Delete }
 
 /// <summary>How an element looks and reacts.</summary>
 public enum UiKind

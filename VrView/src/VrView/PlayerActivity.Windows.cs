@@ -143,7 +143,16 @@ public partial class PlayerActivity
                 break;
             case MenuAction.SetHorizon: StartHorizonCapture(); return;
             case MenuAction.RecenterAim: StartCenterCapture(); return;
-            case MenuAction.DeleteVideo: DeleteCurrentVideo(); return;
+            case MenuAction.DeleteVideo: AskDeleteCurrentVideo(source); return;
+            case MenuAction.DeleteToTrash: DeleteCurrentVideo(toTrash: true); return;
+            case MenuAction.DeletePermanently: DeleteCurrentVideo(toTrash: false); return;
+            case MenuAction.AllowSilentTrash:
+                if (VideoTrash.ManageMediaSettings(this) is { } settings)
+                {
+                    Notify(T("Take off the headset: allow VrView in the phone's settings, then come back"), longer: true);
+                    try { StartActivity(settings); } catch (Android.Content.ActivityNotFoundException) { }
+                }
+                return;
 
             // Spots
             case MenuAction.SpotAdd: AddSpot(); break;
@@ -198,7 +207,7 @@ public partial class PlayerActivity
                 break;
             case MenuAction.Calibrate:
                 _tracker.Calibrate();
-                Toast.MakeText(this, T("Keep the phone still for 5 seconds"), ToastLength.Short)!.Show();
+                Notify(T("Keep the phone still for 5 seconds"));
                 break;
             case MenuAction.AutoRecenter: _settings.AutoRecenter = !_settings.AutoRecenter; break;
             case MenuAction.Quality: _settings.HighQuality = arg == 0; break;
@@ -254,7 +263,7 @@ public partial class PlayerActivity
         ShowOverlay(false);
         _glView.QueueEvent(() => _renderer.StartHorizonCapture());
         if (!_settings.StereoView)
-            Toast.MakeText(this, T("Tilt the phone until the line matches the horizon, then hold still"), ToastLength.Long)!.Show();
+            Notify(T("Tilt the phone until the line matches the horizon, then hold still"), longer: true);
     }
 
     private void StartCenterCapture()
@@ -264,16 +273,27 @@ public partial class PlayerActivity
         _renderer.TouchPitch = 0;
         _glView.QueueEvent(() => _renderer.StartCenterCapture());
         if (!_settings.StereoView)
-            Toast.MakeText(this, T("Point the phone at what should be in front and hold still"), ToastLength.Long)!.Show();
+            Notify(T("Point the phone at what should be in front and hold still"), longer: true);
     }
 
-    /// <summary>Asks to move the playing video to the trash; once it is gone, plays the next one.</summary>
-    private void DeleteCurrentVideo()
+    private DeleteModel? _deleteModel;
+
+    /// <summary>Asks, in a window of the viewer, before deleting the playing video.</summary>
+    private void AskDeleteCurrentVideo(Source source)
+    {
+        if (Current is not { } item) return;
+        if (_prepared && _player.IsPlaying) _player.Pause();
+        _deleteModel = VideoTrash.Options(this, item);
+        OpenWindow(WindowKind.Delete, source);
+    }
+
+    /// <summary>Deletes the playing video (to the trash or for good); once it is gone, plays the next one.</summary>
+    private void DeleteCurrentVideo(bool toTrash)
     {
         if (Current is not { } item) return;
         CloseWindow(all: true);
         if (_prepared && _player.IsPlaying) _player.Pause();
-        VideoTrash.Delete(this, item, () =>
+        Action deleted = () =>
         {
             if (_settings.LastVideoUri == item.Location) _settings.LastVideoUri = null;
             _library?.Items.RemoveAll(i => i.Location == item.Location);
@@ -283,7 +303,10 @@ public partial class PlayerActivity
             int index = Math.Min(_playlist.CurrentIndex, rest.Count - 1);
             _playlist = new Playlist(rest, index, _settings.Shuffle, _settings.Repeat);
             OpenCurrent();
-        });
+        };
+        Action<string> notify = text => Notify(text);
+        if (toTrash) VideoTrash.ToTrash(this, item, notify, deleted);
+        else VideoTrash.DeletePermanently(this, item, notify, deleted);
     }
 
     private void AdjustHorizon(float pitch, float roll, float yaw)
@@ -354,18 +377,18 @@ public partial class PlayerActivity
     {
         if (_stateItem is { } item && scope == FormatScope.Profile && !_store.CanUseProfiles(item))
         {
-            Toast.MakeText(this, T("Profiles are saved in vrview.json: choose the folder in the list so it can be written to."), ToastLength.Long)!.Show();
+            Notify(T("Profiles are saved in vrview.json: choose the folder in the list so it can be written to."), longer: true);
             return;
         }
         _editScope = scope;
         // Moves the format as it is now to the chosen place.
         EditFormat(f => f);
-        Toast.MakeText(this, scope switch
+        Notify(scope switch
         {
             FormatScope.Folder => T("Format saved for the whole folder"),
             FormatScope.Profile => F("Format saved in the profile “{0}”", _choice.Profile),
             _ => T("Format saved for this video only"),
-        }, ToastLength.Short)!.Show();
+        });
     }
 
     /// <summary>"Back to automatic": forgets the format where the editor saves.</summary>
@@ -379,7 +402,7 @@ public partial class PlayerActivity
         _editScope = null;
         RefreshFormat();
         SpotsChanged();
-        Toast.MakeText(this, F("Format: {0} ({1})", CurrentFormat.Label, _choice.Note), ToastLength.Short)!.Show();
+        Notify(F("Format: {0} ({1})", CurrentFormat.Label, _choice.Note));
     }
 
     private void ChangeParam(Param p, MenuAction action, float fraction)
@@ -459,7 +482,7 @@ public partial class PlayerActivity
     private void ApplyProfileToFolder(MediaItem item, string name)
     {
         _store.SetFolder(item, new FolderEntry { Profile = name });
-        Toast.MakeText(this, F("The folder uses the profile “{0}” (videos without tags in their name)", name), ToastLength.Short)!.Show();
+        Notify(F("The folder uses the profile “{0}” (videos without tags in their name)", name));
         RefreshFormat();
         RefreshUi();
     }
@@ -474,7 +497,7 @@ public partial class PlayerActivity
             .SetPositiveButton(T("Save"), (_, _) =>
             {
                 if (!_store.RenameProfile(item, name, input.Text ?? ""))
-                    Toast.MakeText(this, T("That name already exists or is empty"), ToastLength.Short)!.Show();
+                    Notify(T("That name already exists or is empty"));
                 RefreshFormat();
                 RefreshUi();
             })!
@@ -489,7 +512,7 @@ public partial class PlayerActivity
         _store.DeleteProfile(item, names[index]);
         _state = _store.Get(item);
         RefreshFormat();
-        Toast.MakeText(this, F("Profile “{0}” deleted (whatever used it keeps its format)", names[index]), ToastLength.Short)!.Show();
+        Notify(F("Profile “{0}” deleted (whatever used it keeps its format)", names[index]));
     }
 
     private void ClearVideoData()
@@ -499,7 +522,7 @@ public partial class PlayerActivity
         _store.Save(item, _state, flush: true);
         RefreshFormat();
         SpotsChanged();
-        Toast.MakeText(this, T("This video's data deleted"), ToastLength.Short)!.Show();
+        Notify(T("This video's data deleted"));
     }
 
     // ---- Spots ----
@@ -510,20 +533,20 @@ public partial class PlayerActivity
         long pos = Position;
         if (!SpotList.Add(_state.Spots, pos))
         {
-            Toast.MakeText(this, T("There is already a bookmark here"), ToastLength.Short)!.Show();
+            Notify(T("There is already a bookmark here"));
             return;
         }
         SaveVideoState();
         SpotsChanged();
         // Show the page that contains the new spot.
         _spotPage = Array.IndexOf(_spots, pos) / Core.SpotsModel.PerPage;
-        Toast.MakeText(this, F("Bookmark at {0}", MediaUtil.FormatTime(pos)), ToastLength.Short)!.Show();
+        Notify(F("Bookmark at {0}", MediaUtil.FormatTime(pos)));
     }
 
     private void JumpToSpot(long? spot, string noneMessage)
     {
         if (spot is { } ms) SeekTo(ms);
-        else Toast.MakeText(this, _state.Spots.Count == 0 ? T("No bookmarks yet") : noneMessage, ToastLength.Short)!.Show();
+        else Notify(_state.Spots.Count == 0 ? T("No bookmarks yet") : noneMessage);
     }
 
     /// <summary>A spot thumbnail was chosen: jump to it, or delete it in delete mode.</summary>
@@ -539,7 +562,7 @@ public partial class PlayerActivity
             SpotsChanged();
             _spotPage = Math.Min(_spotPage, SpotsModel().PageCount - 1);
             if (_state.Spots.Count == 0) _spotDeleteMode = false;
-            Toast.MakeText(this, F("Bookmark deleted ({0})", MediaUtil.FormatTime(ms)), ToastLength.Short)!.Show();
+            Notify(F("Bookmark deleted ({0})", MediaUtil.FormatTime(ms)));
             return;
         }
         SeekTo(ms);
@@ -684,7 +707,7 @@ public partial class PlayerActivity
             _player.SelectTrack(_audioTracks[index].Index);
             _selectedAudio = index;
         }
-        catch (Java.Lang.Exception ex) { Toast.MakeText(this, F("Could not change the audio: {0}", ex.Message), ToastLength.Short)!.Show(); }
+        catch (Java.Lang.Exception ex) { Notify(F("Could not change the audio: {0}", ex.Message)); }
     }
 
     private void SelectSubtitle(int index)
@@ -702,7 +725,7 @@ public partial class PlayerActivity
                 _selectedSubtitle = index;
             }
         }
-        catch (Java.Lang.Exception ex) { Toast.MakeText(this, F("Could not change the subtitles: {0}", ex.Message), ToastLength.Short)!.Show(); }
+        catch (Java.Lang.Exception ex) { Notify(F("Could not change the subtitles: {0}", ex.Message)); }
     }
 
     private void OnTimedText(string? text)
@@ -978,7 +1001,8 @@ public partial class PlayerActivity
             top == WindowKind.Library ? BuildLibraryModel() : LibraryModel.Empty,
             new TracksModel(_audioTracks.Select(a => a.Label).ToArray(), _selectedAudio,
                 _subtitleTracks.Select(s => s.Label).ToArray(), _selectedSubtitle),
-            ProfileNames(), item is null ? "" : _store.StorageText(item), _calibrationStep, BuildEditModel(duration));
+            ProfileNames(), item is null ? "" : _store.StorageText(item), _calibrationStep, BuildEditModel(duration),
+            top == WindowKind.Delete ? _deleteModel : null);
         var window = Windows.Build(state);
         if (!Windows.SameContent(window, _ui)) _ui = window;
         if (_touchWindows)

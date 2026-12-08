@@ -94,11 +94,11 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
     private int _videoProgram, _videoProgramHq, _texProgram, _reticleProgram, _distortProgram;
     private int _centerGuideTexture;
     private int _oesTexture, _panelTexture, _guideTexture, _nadirTexture, _prevTexture, _nextTexture, _reticleVbo;
-    private int _previewTexture, _crossLeftTexture, _crossRightTexture, _gridTexture, _subtitleTexture;
+    private int _previewTexture, _crossLeftTexture, _crossRightTexture, _gridTexture, _subtitleTexture, _noticeTexture;
     private int _fbo, _fboTexture, _fboWidth, _fboHeight;
     private SurfaceTexture? _surfaceTexture;
     private GlMesh? _videoMesh, _videoMeshRight, _panelMesh, _guideMesh, _nadirMesh, _edgeMesh, _screenQuad, _previewMesh,
-        _crossMesh, _gridMesh, _subtitleMesh;
+        _crossMesh, _gridMesh, _subtitleMesh, _noticeMesh;
     private object? _videoMeshKey;
     private float _nadirMeshDeg;
     private (float W, float H) _panelSize;
@@ -127,6 +127,14 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
     // Seek preview
     private Bitmap? _previewBitmap;
     private (float W, float H) _previewSize;
+
+    /// <summary>
+    /// A short message shown in the headset, in both eyes (what a toast says on the phone's screen), or null.
+    /// Head-locked above the center of the view.
+    /// </summary>
+    public volatile string? Notice;
+    private string? _noticeText;
+    private (float W, float H) _noticeSize;
 
     // Subtitles
     private string? _subtitleText;
@@ -231,8 +239,8 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
         _reticleProgram = GlUtil.CreateProgram(Shaders.ReticleVertex, Shaders.ReticleFragment);
         _distortProgram = GlUtil.CreateProgram(Shaders.TexturedVertex, Shaders.DistortionFragment);
 
-        var tex = new int[12];
-        GLES20.GlGenTextures(12, tex, 0);
+        var tex = new int[13];
+        GLES20.GlGenTextures(13, tex, 0);
         _oesTexture = tex[0];
         _panelTexture = tex[1];
         _guideTexture = tex[2];
@@ -244,9 +252,10 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
         _crossRightTexture = tex[8];
         _gridTexture = tex[9];
         _subtitleTexture = tex[10];
+        _noticeTexture = tex[12];
         GLES20.GlBindTexture(GLES11Ext.GlTextureExternalOes, _oesTexture);
         SetLinearClamp(GLES11Ext.GlTextureExternalOes);
-        foreach (int t in new[] { _panelTexture, _previewTexture, _subtitleTexture })
+        foreach (int t in new[] { _panelTexture, _previewTexture, _subtitleTexture, _noticeTexture })
         {
             GLES20.GlBindTexture(GLES20.GlTexture2d, t);
             SetLinearClamp(GLES20.GlTexture2d);
@@ -266,9 +275,9 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
         _crossMesh = new GlMesh(FlippedQuad(1f, 1f, 0));
         _gridMesh = new GlMesh(FlippedQuad(4.4f, 4.4f, PanelDistance));
         _screenQuad = new GlMesh(MeshBuilder.Quad(2, 2, 0));
-        _panelMesh = _previewMesh = _subtitleMesh = null;
-        _panelSize = _previewSize = _subtitleSize = default;
-        _subtitleText = null;
+        _panelMesh = _previewMesh = _subtitleMesh = _noticeMesh = null;
+        _panelSize = _previewSize = _subtitleSize = _noticeSize = default;
+        _subtitleText = _noticeText = null;
         _previewBitmap = null;
 
         var ids = new int[1];
@@ -361,6 +370,7 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
         if (window is not null) PaintPanelIfNeeded(window, cfg);
         bool previewVisible = window?.Kind == WindowKind.Player && SeekHover >= 0 && UpdateSeekPreview();
         UpdateSubtitle(cfg);
+        UpdateNotice();
 
         DrawEyes(cfg, view, window, previewVisible);
     }
@@ -427,6 +437,8 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
                 DrawEdgeButtons(view * menuProj, v);
             if (_subtitleText is not null && _subtitleMesh is not null)
                 DrawTextured(_subtitleMesh, _subtitleTexture, SubtitleModel() * menuProj, 1f);
+            if (_noticeText is not null && _noticeMesh is not null)
+                DrawTextured(_noticeMesh, _noticeTexture, NoticeModel() * menuProj, 1f);
             if (window is not null)
             {
                 DrawTextured(_panelMesh!, _panelTexture, panelModel * view * menuProj, panelAlpha);
@@ -769,6 +781,28 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
         }
     }
 
+    private void UpdateNotice()
+    {
+        string? text = string.IsNullOrWhiteSpace(Notice) ? null : Notice;
+        if (text == _noticeText) return;
+        _noticeText = text;
+        if (text is null) return;
+        using var bmp = SubtitlePainter.Paint(text, notice: true);
+        GLES20.GlBindTexture(GLES20.GlTexture2d, _noticeTexture);
+        GLUtils.TexImage2D(GLES20.GlTexture2d, 0, bmp, 0);
+        float w = 1.3f, h = w * bmp.Height / bmp.Width;
+        bmp.Recycle();
+        if (_noticeMesh is null || _noticeSize != (w, h))
+        {
+            _noticeMesh?.Dispose();
+            _noticeMesh = new GlMesh(FlippedQuad(w, h, 0));
+            _noticeSize = (w, h);
+        }
+    }
+
+    /// <summary>Head-locked, above the center of the view, in front of the windows.</summary>
+    private Matrix4x4 NoticeModel() => VrMath.PanelModel(0, 13f * VrMath.Deg2Rad, PanelDistance - 0.1f);
+
     /// <summary>Head-locked, below the center of the view.</summary>
     private Matrix4x4 SubtitleModel() => VrMath.PanelModel(0, -17f * VrMath.Deg2Rad, PanelDistance);
 
@@ -965,14 +999,16 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
 /// <summary>Draws a subtitle line block: white text with a dark outline on a translucent band.</summary>
 internal static class SubtitlePainter
 {
-    public static Bitmap Paint(string text)
+    public static Bitmap Paint(string text, bool notice = false)
     {
         const int width = 1600, lineH = 64;
-        var lines = text.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(4).ToArray();
+        var lines = text.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToArray();
+        if (notice) lines = lines.SelectMany(l => Wrap(l, 52)).ToArray();
+        lines = lines.Take(4).ToArray();
         int height = Math.Max(1, lines.Length) * lineH + 24;
         var bmp = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888!)!;
         var c = new Canvas(bmp);
-        using var band = new Paint { AntiAlias = true, Color = Color.Argb(140, 0, 0, 0) };
+        using var band = new Paint { AntiAlias = true, Color = notice ? Color.Argb(230, 28, 36, 46) : Color.Argb(140, 0, 0, 0) };
         using var p = new Paint { AntiAlias = true, Color = Color.White, TextAlign = Android.Graphics.Paint.Align.Center, TextSize = 48 };
         float widest = lines.Length == 0 ? 0 : lines.Max(l => p.MeasureText(l));
         float bw = Math.Min(width, widest + 48);
@@ -981,6 +1017,23 @@ internal static class SubtitlePainter
         for (int i = 0; i < lines.Length; i++)
             c.DrawText(StripTags(lines[i]), width / 2f, 12 + lineH * (i + 1) - 16, p);
         return bmp;
+    }
+
+    /// <summary>Splits a line at spaces into lines of at most <paramref name="max"/> characters.</summary>
+    private static IEnumerable<string> Wrap(string line, int max)
+    {
+        var current = new System.Text.StringBuilder();
+        foreach (var word in line.Split(' '))
+        {
+            if (current.Length > 0 && current.Length + 1 + word.Length > max)
+            {
+                yield return current.ToString();
+                current.Clear();
+            }
+            if (current.Length > 0) current.Append(' ');
+            current.Append(word);
+        }
+        if (current.Length > 0) yield return current.ToString();
     }
 
     // SRT lines may carry <i>, <b>, <font> tags.

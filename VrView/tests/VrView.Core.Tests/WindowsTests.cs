@@ -25,7 +25,23 @@ public class WindowsTests
         new TracksModel(["Español", "English"], 0, ["clip.srt"], -1),
         ["Cámara 200°", "Canon"],
         "Viajes/vrview.json",
-        2);
+        2,
+        null,
+        w == WindowKind.Delete ? new DeleteModel("clip.mp4", Trash: true, TrashAsks: true, CanAllow: true) : null);
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void Delete_window_offers_the_trash_only_when_there_is_one(bool trash, bool asks, bool canAllow)
+    {
+        var s = State(WindowKind.Delete) with { Delete = new DeleteModel("clip.mp4", trash, asks, canAllow) };
+        var actions = Windows.Build(s).Elements.Select(e => e.Action).ToList();
+        Assert.Equal(trash, actions.Contains(MenuAction.DeleteToTrash));
+        Assert.Contains(MenuAction.DeletePermanently, actions);
+        Assert.Contains(MenuAction.Back, actions);
+        Assert.Equal(trash && asks && canAllow, actions.Contains(MenuAction.AllowSilentTrash));
+    }
 
     public static IEnumerable<object[]> AllWindows()
     {

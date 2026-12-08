@@ -147,7 +147,15 @@ public sealed record UiState(
     string[] Profiles,
     string Storage,
     int CalibrationStep,
-    EditModel? Edit = null)
+    EditModel? Edit = null,
+    DeleteModel? Delete = null)
 {
     public EditModel EditOrOff => Edit ?? EditModel.Off;
 }
+
+/// <summary>
+/// The confirmation to delete the playing video. <paramref name="Trash"/>: it can go to the phone's trash;
+/// <paramref name="TrashAsks"/>: Android then asks on the phone's screen (outside the headset), unless the app
+/// may manage media (<paramref name="CanAllow"/>: that permission can be given in the phone's settings).
+/// </summary>
+public sealed record DeleteModel(string Name, bool Trash, bool TrashAsks, bool CanAllow);

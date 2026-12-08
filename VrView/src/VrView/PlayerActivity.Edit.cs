@@ -43,7 +43,7 @@ public partial class PlayerActivity
             : _state.Cuts.Count > 0 && _settings.SkipCuts ? T("Watch mode: marked parts are skipped") : T("Watch mode");
         if (_editMode && _stateItem is { } item && (item.IsRemote || MediaUtil.TreeOf(item.Location) is null))
             text += " " + T("(this video is not in a chosen folder: VrCut will not see the cuts)");
-        Toast.MakeText(this, text, ToastLength.Long)!.Show();
+        Notify(text, longer: true);
     }
 
     /// <summary>"✂ Inicio de corte" / "✂ Fin del corte".</summary>
@@ -54,7 +54,7 @@ public partial class PlayerActivity
         if (_cutStart < 0)
         {
             _cutStart = pos;
-            Toast.MakeText(this, F("Cut from {0}: go to the end of the part and press “✂ Cut end”", MediaUtil.FormatTime(pos)), ToastLength.Short)!.Show();
+            Notify(F("Cut from {0}: go to the end of the part and press “✂ Cut end”", MediaUtil.FormatTime(pos)));
             return;
         }
         long start = _cutStart;
@@ -71,12 +71,12 @@ public partial class PlayerActivity
             // Old cuts of another version of the file cannot be mixed with new ones.
             _state.Cuts.Clear();
             _cutsStale = false;
-            Toast.MakeText(this, T("Old cuts deleted (they were from another version of the file)"), ToastLength.Short)!.Show();
+            Notify(T("Old cuts deleted (they were from another version of the file)"));
         }
         bool first = _state.Cuts.Count == 0;
         if (!CutList.Add(_state.Cuts, a, b, duration))
         {
-            Toast.MakeText(this, T("The marked part is too short"), ToastLength.Short)!.Show();
+            Notify(T("The marked part is too short"));
             return;
         }
         if (first || _state.CutsDurationMs <= 0) _state.CutsDurationMs = duration;
@@ -85,13 +85,13 @@ public partial class PlayerActivity
         long from = Math.Min(a, b), to = Math.Min(Math.Max(a, b), duration > 0 ? duration : long.MaxValue);
         int index = CutList.IndexAt(_state.Cuts, from);
         if (index >= 0) _cutPage = index / EditModel.PerPage;
-        Toast.MakeText(this, F("✂ {0} → {1} will be removed", MediaUtil.FormatTime(from), MediaUtil.FormatTime(to)), ToastLength.Short)!.Show();
+        Notify(F("✂ {0} → {1} will be removed", MediaUtil.FormatTime(from), MediaUtil.FormatTime(to)));
     }
 
     private void JumpToCut(CutRange? cut, string noneMessage)
     {
         if (cut is { } c) SeekTo(c.FromMs);
-        else Toast.MakeText(this, _state.Cuts.Count == 0 ? T("No cuts yet") : noneMessage, ToastLength.Short)!.Show();
+        else Notify(_state.Cuts.Count == 0 ? T("No cuts yet") : noneMessage);
     }
 
     /// <summary>A cut thumbnail was chosen: jump to its start, or delete it in delete mode.</summary>
@@ -106,7 +106,7 @@ public partial class PlayerActivity
             SaveVideoState();
             SpotsChanged();
             _cutPage = Math.Min(_cutPage, Math.Max(0, (_state.Cuts.Count - 1) / EditModel.PerPage));
-            Toast.MakeText(this, F("Cut deleted ({0} → {1})", MediaUtil.FormatTime(cut.FromMs), MediaUtil.FormatTime(cut.ToMs)), ToastLength.Short)!.Show();
+            Notify(F("Cut deleted ({0} → {1})", MediaUtil.FormatTime(cut.FromMs), MediaUtil.FormatTime(cut.ToMs)));
             return;
         }
         SeekTo(cut.FromMs);
@@ -128,7 +128,7 @@ public partial class PlayerActivity
             case MenuAction.CutNext: JumpToCut(CutList.Next(_state.Cuts, Position), T("No cuts after this point")); break;
             case MenuAction.CutSkip:
                 _settings.SkipCuts = !_settings.SkipCuts;
-                Toast.MakeText(this, _settings.SkipCuts ? T("Marked parts are skipped during playback") : T("Marked parts are shown"), ToastLength.Short)!.Show();
+                Notify(_settings.SkipCuts ? T("Marked parts are skipped during playback") : T("Marked parts are shown"));
                 break;
             case MenuAction.CutPagePrev: _cutPage = Math.Max(0, _cutPage - 1); break;
             case MenuAction.CutPageNext: _cutPage = Math.Min(Math.Max(0, (_cuts.Length - 1) / EditModel.PerPage), _cutPage + 1); break;
@@ -158,7 +158,7 @@ public partial class PlayerActivity
         }
         SeekTo(to);
         if (!_editMode || TopWindow is null)
-            Toast.MakeText(this, F("⏭ Skipped a part marked for cutting (to {0})", MediaUtil.FormatTime(to)), ToastLength.Short)!.Show();
+            Notify(F("⏭ Skipped a part marked for cutting (to {0})", MediaUtil.FormatTime(to)));
     }
 
     /// <summary>Where to start a video: past a marked part that contains the start (e.g. the intro).</summary>
@@ -167,7 +167,7 @@ public partial class PlayerActivity
         _cutsStale = _state.Cuts.Count > 0 && !CutList.BelongsTo(_state.CutsDurationMs, duration);
         if (_cutsStale)
         {
-            Toast.MakeText(this, T("This video's cuts are from another version of the file (its length changed): they are not skipped"), ToastLength.Long)!.Show();
+            Notify(T("This video's cuts are from another version of the file (its length changed): they are not skipped"), longer: true);
             return start;
         }
         if (!_settings.SkipCuts) return start;

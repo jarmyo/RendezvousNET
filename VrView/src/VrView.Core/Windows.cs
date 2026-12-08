@@ -24,6 +24,7 @@ public static partial class Windows
         WindowKind.Tracks => Tracks(s),
         WindowKind.Calibration => Calibration(s),
         WindowKind.Cuts => Cuts(s),
+        WindowKind.Delete when s.Delete is not null => DeleteVideo(s.Delete),
         _ => s.EditOrOff.On ? EditPlayer(s) : Player(s),
     };
 
@@ -332,6 +333,33 @@ public static partial class Windows
         e.Add(Btn(MenuAction.DeleteVideo, T("🗑 Delete video")).At(new UiRect(0.70f, 0.89f, 0.96f, 0.97f)) with { Danger = true });
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Info, T("Information"), s.Player.Title, aspect, e) { Width = width };
+    }
+
+    /// <summary>Asks before deleting the playing video, inside the headset (Android's own dialog is not seen there).</summary>
+    private static UiWindow DeleteVideo(DeleteModel d)
+    {
+        const float aspect = 2.0f, width = 2.0f;
+        var e = new List<UiElement>
+        {
+            new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.2f, 0.95f, 0.5f))
+            {
+                Text = d.Name,
+                Detail = !d.Trash ? T("This folder has no trash, so the video will be deleted permanently.")
+                    : d.TrashAsks ? T("The trash keeps it for 30 days. Android asks to confirm it on the phone's screen, outside the headset.")
+                    : T("The trash keeps it for 30 days."),
+            },
+        };
+        var buttons = new List<UiElement>();
+        if (d.Trash)
+            buttons.Add(Btn(MenuAction.DeleteToTrash, d.TrashAsks ? T("🗑 To the trash (confirm on the phone)") : T("🗑 To the trash")) with { Danger = true });
+        buttons.Add(Btn(MenuAction.DeletePermanently, T("Delete permanently")) with { Danger = true });
+        buttons.Add(Btn(MenuAction.Back, T("Cancel")));
+        e.AddRange(Row(0.56f, 0.72f, 0.04f, 0.96f, buttons.ToArray()));
+        if (d.Trash && d.TrashAsks && d.CanAllow)
+            e.AddRange(Row(0.8f, 0.94f, 0.04f, 0.96f,
+                Btn(MenuAction.AllowSilentTrash, T("Allow the trash without asking (phone settings)…"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Delete, T("Delete this video?"), "", aspect, e) { Width = width };
     }
 
     // ---- Settings ----
