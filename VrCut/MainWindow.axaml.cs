@@ -143,7 +143,7 @@ public partial class MainWindow : Window
         (string Folder, string Relative, Core.FolderSettings Settings)? found;
         try
         {
-            found = await FindFolderSettingsAsync(folder);
+            found = await FolderSettingsFinder.FindAsync(folder, _deviceMode, Path.Combine(_cacheDir, "meta"));
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -175,53 +175,6 @@ public partial class MainWindow : Window
     private string JoinPath(string folder, string relative) => _deviceMode
         ? folder.TrimEnd('/') + "/" + relative
         : Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
-
-    /// <summary>The nearest vrview.json in the folder or above it, with the folder's path relative to it.</summary>
-    private async Task<(string Folder, string Relative, Core.FolderSettings Settings)?> FindFolderSettingsAsync(string folder)
-    {
-        var candidates = new List<(string Folder, string Relative)>();
-        string relative = "";
-        string? current = folder;
-        for (int level = 0; current is not null && level < 8; level++)
-        {
-            candidates.Add((current, relative));
-            string name;
-            string? parent;
-            if (_deviceMode)
-            {
-                string trimmed = current.TrimEnd('/');
-                int slash = trimmed.LastIndexOf('/');
-                name = trimmed[(slash + 1)..];
-                parent = trimmed.Length == 0 ? null : slash > 0 ? trimmed[..slash] : "/";
-            }
-            else
-            {
-                name = Path.GetFileName(current.TrimEnd(Path.DirectorySeparatorChar));
-                parent = Directory.GetParent(current.TrimEnd(Path.DirectorySeparatorChar))?.FullName;
-            }
-            if (name.Length == 0) break;
-            relative = relative.Length == 0 ? name : name + "/" + relative;
-            current = parent;
-        }
-
-        string JsonOf(string dir) => _deviceMode
-            ? dir.TrimEnd('/') + "/" + Core.FolderSettings.FileName
-            : Path.Combine(dir, Core.FolderSettings.FileName);
-        var existing = _deviceMode
-            ? await AdbService.ExistingFilesAsync(candidates.Select(c => JsonOf(c.Folder)))
-            : candidates.Select(c => JsonOf(c.Folder)).Where(File.Exists).ToHashSet();
-        foreach (var (dir, rel) in candidates)
-        {
-            string json = JsonOf(dir);
-            if (!existing.Contains(json))
-                continue;
-            string text = _deviceMode
-                ? await AdbService.ReadTextAsync(json, Path.Combine(_cacheDir, "meta"))
-                : await File.ReadAllTextAsync(json);
-            return (dir, rel, Core.FolderSettings.Parse(text));
-        }
-        return null;
-    }
 
     private void ApplySort()
     {
@@ -767,17 +720,7 @@ public partial class MainWindow : Window
     {
         if (_info is null)
             return false;
-        double from = Math.Min(a, b), to = Math.Max(a, b);
-        if (from < 0.05)
-            from = 0;
-        if (to > _info.Duration - 0.05)
-            to = _info.Duration;
-        else if (SnapBox.IsChecked == true && _keyframes.Length > 0)
-            // With stream copy the next kept part must start on a keyframe; snapping forward
-            // guarantees nothing of the removed scene is left in the output.
-            to = _keyframes.FirstOrDefault(k => k >= to - 0.001, _info.Duration);
-
-        if (to - from < 0.05)
+        if (CutEngine.Snap(a, b, _info.Duration, _keyframes, SnapBox.IsChecked == true) is not var (from, to))
         {
             if (!quiet)
                 SetStatus("La parte marcada es demasiado corta.");

@@ -74,6 +74,24 @@ arriba):
   (`3d/video.mp4`). Así la carpeta elegida en el visor se ve completa, aunque en su raíz no haya videos;
 - **🔖 Solo con marcas** deja solo los videos con marcas o cortes, los que quedan por cortar.
 
+### Cortar todo desde la terminal
+
+Para cortar de una vez todos los videos con partes marcadas en el visor (los de la carpeta y sus
+subcarpetas, según su `vrview.json`), sin abrir la ventana:
+
+```bash
+cd VrCut
+dotnet run -c Release -- cortar /sdcard/MyVids --prueba   # solo lista lo que cortaría
+dotnet run -c Release -- cortar /sdcard/MyVids            # corta y reemplaza los originales
+```
+
+Una ruta que no existe en la computadora se busca en el teléfono por adb. Cada video se corta como en la
+ventana (cortes ajustados a keyframe, marcas y posición movidas en `vrview.json`) y reemplaza al
+original; con `--copia` se guarda `cut_nombre.mp4` al lado. Va del más chico al más grande y, si el
+teléfono no tiene espacio para el original y el cortado a la vez, borra el original antes de enviar el
+nuevo (la copia en la computadora lo devuelve si el envío falla). Un video con error no detiene a los
+demás; al final da un resumen. Ctrl+C se detiene después del paso en curso sin dejar videos a medias.
+
 ### Archivos temporales
 
 VrCut guarda en la carpeta temporal del sistema (`vrcut-<número>`) la copia del video que trae del

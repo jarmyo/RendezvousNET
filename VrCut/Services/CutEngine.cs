@@ -20,6 +20,24 @@ public static class TimeFormat
 
 public static class CutEngine
 {
+    /// <summary>
+    /// A part to remove, made exportable: ends near the start or the end reach them, and (with
+    /// <paramref name="snap"/>) its end moves forward to the next keyframe, because with stream copy the next
+    /// kept part must start on one; snapping forward leaves nothing of the removed scene in the output.
+    /// Null when the part is too short.
+    /// </summary>
+    public static (double From, double To)? Snap(double a, double b, double duration, double[] keyframes, bool snap)
+    {
+        double from = Math.Min(a, b), to = Math.Max(a, b);
+        if (from < 0.05)
+            from = 0;
+        if (to > duration - 0.05)
+            to = duration;
+        else if (snap && keyframes.Length > 0)
+            to = keyframes.FirstOrDefault(k => k >= to - 0.001, duration);
+        return to - from < 0.05 ? null : (from, to);
+    }
+
     public static List<(double From, double To)> ComputeKeepRanges(IEnumerable<CutRange> cuts, double duration)
     {
         var keep = new List<(double, double)>();

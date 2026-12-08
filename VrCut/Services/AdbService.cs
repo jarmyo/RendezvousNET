@@ -81,6 +81,36 @@ public static class AdbService
         await ScanAsync(remote);
     }
 
+    /// <summary>
+    /// Replaces a file on the phone: sends the new one next to it under a hidden name and then renames it over
+    /// the original, so an interrupted transfer never leaves a broken video.
+    /// </summary>
+    public static async Task ReplaceAsync(string local, string remote, CancellationToken ct)
+    {
+        int slash = remote.LastIndexOf('/');
+        string part = remote[..(slash + 1)] + ".vrcut-" + remote[(slash + 1)..] + ".part";
+        try
+        {
+            await ProcessRunner.RunAsync("adb", ["push", local, part], ct: ct);
+            await ProcessRunner.RunAsync("adb", ["shell", $"mv -f {Quote(part)} {Quote(remote)}"]);
+        }
+        catch
+        {
+            await ProcessRunner.RunAsync("adb", ["shell", $"rm -f {Quote(part)}"], allowFailure: true);
+            throw;
+        }
+        await ScanAsync(remote);
+    }
+
+    /// <summary>Free space where <paramref name="folder"/> is, in bytes, or -1 when unknown.</summary>
+    public static async Task<long> FreeBytesAsync(string folder)
+    {
+        string text = await ProcessRunner.RunAsync("adb", ["shell", $"df -k {Quote(folder)}"], allowFailure: true);
+        var line = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault();
+        var parts = line?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts is { Length: >= 4 } && long.TryParse(parts[3], out var kb) ? kb * 1024 : -1;
+    }
+
     /// <summary>Which of the given files exist on the phone (one round-trip).</summary>
     public static async Task<HashSet<string>> ExistingFilesAsync(IEnumerable<string> paths)
     {
