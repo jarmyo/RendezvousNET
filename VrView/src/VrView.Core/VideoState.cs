@@ -29,11 +29,23 @@ public sealed class VideoState
     /// <summary>Duration of the file when the cuts were marked (0 = unknown), to tell whether they still apply.</summary>
     public long CutsDurationMs { get; set; }
 
+    /// <summary>Played to the end at least once.</summary>
+    public bool Watched { get; set; }
+
+    /// <summary>When it was last opened (Unix milliseconds, 0 = never).</summary>
+    public long LastPlayedMs { get; set; }
+
     public bool HasHorizon => Pitch != 0 || Roll != 0 || Yaw != 0;
+
+    /// <summary>Never opened (or nothing about it is remembered).</summary>
+    public bool IsNew => PositionMs == 0 && !Watched && LastPlayedMs == 0;
+
+    /// <summary>Started but not finished.</summary>
+    public bool InProgress => PositionMs > 0;
 
     /// <summary>True when nothing differs from a never-played video (it need not be stored).</summary>
     public bool IsEmpty => PositionMs == 0 && FormatOverride is null && string.IsNullOrEmpty(Profile) && !HasHorizon &&
-                           Spots.Count == 0 && Cuts.Count == 0;
+                           Spots.Count == 0 && Cuts.Count == 0 && !Watched && LastPlayedMs == 0;
 
     public string Serialize()
     {
@@ -48,6 +60,8 @@ public sealed class VideoState
         if (FormatOverride is { } f) parts.Add("fmt=" + f.Serialize());
         if (!string.IsNullOrEmpty(Profile)) parts.Add("profile=" + Uri.EscapeDataString(Profile));
         if (Spots.Count > 0) parts.Add("spots=" + string.Join(',', Spots.Select(x => x.ToString(ci))));
+        if (Watched) parts.Add("seen=1");
+        if (LastPlayedMs > 0) parts.Add("played=" + LastPlayedMs.ToString(ci));
         if (Cuts.Count > 0)
         {
             parts.Add("cuts=" + string.Join(',', Cuts.Select(c => c.FromMs.ToString(ci) + "-" + c.ToMs.ToString(ci))));
@@ -76,6 +90,8 @@ public sealed class VideoState
                 case "profile": s.Profile = Uri.UnescapeDataString(value); break;
                 case "spots": s.Spots = SpotList.Parse(value.Split(',')); break;
                 case "cuts": s.Cuts = ParseCuts(value); break;
+                case "seen": s.Watched = value == "1"; break;
+                case "played" when long.TryParse(value, NumberStyles.Integer, ci, out var lp): s.LastPlayedMs = lp; break;
                 case "cutsdur" when long.TryParse(value, NumberStyles.Integer, ci, out var d): s.CutsDurationMs = d; break;
             }
         }

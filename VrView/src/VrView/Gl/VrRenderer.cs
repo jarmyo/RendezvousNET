@@ -555,7 +555,7 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
 
         _dwell.DwellSeconds = cfg.View.DwellSeconds;
         _dwell.RepeatSeconds = 0.5f;
-        if (cfg.View.GazeClick && _dwell.Update(hit.Action, hit.DwellKey, hit.Repeatable, dt, hit.Accelerate))
+        if (cfg.View.GazeClick && _dwell.Update(hit.Action, hit.DwellKey, hit.Repeatable, dt, hit.Accelerate, hit.Danger))
         {
             _idleSeconds = 0;
             _host.OnMenuAction(hit.Action, hit.Fraction, hit.Arg);

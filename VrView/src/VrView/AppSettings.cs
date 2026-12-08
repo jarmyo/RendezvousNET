@@ -33,6 +33,19 @@ internal sealed class AppSettings
         set => Edit(e => e.PutString("lastVideoName", value));
     }
 
+    /// <summary>Filter and order of the phone's list (indexes of LibraryModel.FilterLabels / SortLabels).</summary>
+    public int ListFilter
+    {
+        get => _prefs.GetInt("listFilter", 0);
+        set => Edit(e => e.PutInt("listFilter", value));
+    }
+
+    public int ListSort
+    {
+        get => _prefs.GetInt("listSort", 0);
+        set => Edit(e => e.PutInt("listSort", value));
+    }
+
     public bool IncludeSubfolders
     {
         get => _prefs.GetBoolean("subfolders", true);
@@ -65,6 +78,20 @@ internal sealed class AppSettings
         set => Edit(e => e.PutFloat("fov", value));
     }
 
+    /// <summary>Zoom of the screen view (no viewer), kept apart so pinching never changes the viewer's field of view.</summary>
+    public float ScreenFov
+    {
+        get => _prefs.GetFloat("screen_fov", 95f);
+        set => Edit(e => e.PutFloat("screen_fov", value));
+    }
+
+    /// <summary>The field of view of the view in use: the viewer's in VR, the screen zoom otherwise.</summary>
+    public float ActiveFov
+    {
+        get => StereoView ? Fov : ScreenFov;
+        set { if (StereoView) Fov = value; else ScreenFov = value; }
+    }
+
     /// <summary>Horizontal lens-center offset per eye, in NDC units.</summary>
     public float IpdShift
     {
@@ -87,7 +114,8 @@ internal sealed class AppSettings
     /// <summary>0 = small, 1 = medium, 2 = large controls (VR panel and touch overlay).</summary>
     public int ControlsSize
     {
-        get => _prefs.GetInt("controlsSize", 1);
+        // Large by default: text and gaze targets of the medium size were hard to read and hit in a viewer.
+        get => _prefs.GetInt("controlsSize", 2);
         set => Edit(e => e.PutInt("controlsSize", value));
     }
 
@@ -256,7 +284,7 @@ internal sealed class AppSettings
             (_, _, k1, k2) = viewer.ToRenderParams(screenWidthM, screenHeightM);
         int lens = LensLevel;
         if (lens == 3 && viewer is null) lens = 0;
-        return new ViewSettings(StereoView, Fov, IpdShift, lens, GazeClick, DwellSeconds, ControlsSize, ControlsOpacity,
+        return new ViewSettings(StereoView, ActiveFov, IpdShift, lens, GazeClick, DwellSeconds, ControlsSize, ControlsOpacity,
             MenuShift, HighQuality, DenseMesh, EdgeButtonsAngle > 0 ? EdgeButtonsAngle : 40f, EdgeButtonsOn, EdgeFollowHead,
             LookDownMenu, Tracking, AutoRecenter, SubtitleSize, ShowFps,
             viewer is null ? null : $"{viewer.Vendor} {viewer.Model}".Trim(), k1, k2);

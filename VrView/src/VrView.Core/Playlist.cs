@@ -11,7 +11,8 @@ public enum RepeatMode
 /// <param name="Location">Content URI of a file, or the http(s) address of a web video.</param>
 /// <param name="PageUrl">For web videos: the page the video was found on (sent as referrer).</param>
 /// <param name="StateKey">Key of the remembered state when it is not the location (saved web videos, whose address may change).</param>
-public sealed record MediaItem(string Location, string Name, long SizeBytes = 0, string? PageUrl = null, string? StateKey = null)
+/// <param name="ModifiedMs">When the file was last changed (Unix milliseconds, 0 = unknown), e.g. copied to the phone.</param>
+public sealed record MediaItem(string Location, string Name, long SizeBytes = 0, string? PageUrl = null, string? StateKey = null, long ModifiedMs = 0)
 {
     public string Key => StateKey ?? Location;
 

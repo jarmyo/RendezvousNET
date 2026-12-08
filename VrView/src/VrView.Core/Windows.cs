@@ -26,6 +26,8 @@ public static partial class Windows
         WindowKind.Cuts => Cuts(s),
         WindowKind.Delete when s.Delete is not null => DeleteVideo(s.Delete),
         WindowKind.Move when s.Move is not null => MoveVideo(s.Move),
+        WindowKind.Confirm when s.Confirm is not null => Confirm(s.Confirm),
+        WindowKind.More => More(s),
         _ => s.EditOrOff.On ? EditPlayer(s) : Player(s),
     };
 
@@ -61,21 +63,72 @@ public static partial class Windows
                 Ticks = s.SpotTicks,
             },
         };
-        e.AddRange(Row(0.41f, 0.65f, 0.03f, 0.97f,
-            Btn(MenuAction.Prev, T("|◀ Previous")), Btn(MenuAction.Back10, "◀◀ 10 s", repeat: true),
-            Btn(MenuAction.PlayPause, p.Playing ? T("II Pause") : T("▶ Play")), Btn(MenuAction.Fwd10, "10 s ▶▶", repeat: true),
-            Btn(MenuAction.Next, T("Next ▶|")), Btn(MenuAction.SpotAdd, T("＋ Bookmark")),
-            Btn(MenuAction.VolDown, "Vol −", repeat: true), Btn(MenuAction.VolUp, "Vol +", repeat: true)));
+        e.AddRange(Row(0.41f, 0.65f, 0.03f, 0.97f, TransportRow(p)));
         e.AddRange(Row(0.71f, 0.95f, 0.03f, 0.97f,
-            Open(WindowKind.Spots, s.Spots.Spots.Length > 0 ? F("Bookmarks ({0})", s.Spots.Spots.Length) : T("Bookmarks")),
-            Open(WindowKind.Format, T("Format")), Open(WindowKind.Horizon, T("Horizon")), Open(WindowKind.Tracks, T("Audio & subs")),
-            Open(WindowKind.Info, T("Info")), Open(WindowKind.Library, T("Library")), Open(WindowKind.Settings, T("⚙ Settings")),
-            Btn(MenuAction.EditMode, T("✂ Edit")), Btn(MenuAction.Exit, T("Exit"))));
+            Open(WindowKind.Spots, s.Spots.Spots.Length > 0 ? F("🔖 Bookmarks ({0})", s.Spots.Spots.Length) : T("🔖 Bookmarks")),
+            Open(WindowKind.Format, T("🎞 Format")), Open(WindowKind.Library, T("📚 Library")),
+            Btn(MenuAction.Recenter, T("⟲ Recenter")),
+            Btn(MenuAction.VolDown, "🔉 −", repeat: true), Btn(MenuAction.VolUp, "🔊 +", repeat: true),
+            Btn(MenuAction.EditMode, T("✂ Edit")), Open(WindowKind.More, T("⋯ More"))));
         e.Add(Close(aspect, width));
-        string fps = s.Settings.ShowFps && p.Fps > 0 ? $"   ·   {p.Fps:0.#} fps" : "";
-        string subtitle = $"{MediaUtil.FormatTime(p.PositionMs)} / {MediaUtil.FormatTime(p.DurationMs)}   ·   {p.FormatText}   ·   " +
-                          $"{p.SensorText}   ·   Vol {p.VolumePercent}%   ·   {F("{0} of {1}", p.Index + 1, p.Count)}{fps}";
-        return new UiWindow(WindowKind.Player, p.Title, subtitle, aspect, e) { Width = width };
+        return new UiWindow(WindowKind.Player, p.Title, PlayerSubtitle(s, p), aspect, e) { Width = width };
+    }
+
+    /// <summary>The same transport buttons, in the same order, in the headset and on the touch screen.</summary>
+    public static UiElement[] TransportRow(PlayerStatus p) =>
+    [
+        Btn(MenuAction.Prev, T("|◀ Previous")), Btn(MenuAction.Back10, "◀◀ 10 s", repeat: true),
+        Btn(MenuAction.PlayPause, p.Playing ? T("II Pause") : T("▶ Play")), Btn(MenuAction.Fwd10, "10 s ▶▶", repeat: true),
+        Btn(MenuAction.Next, T("Next ▶|")),
+        Btn(MenuAction.SpotPrev, T("◀ Bookmark")), Btn(MenuAction.SpotAdd, T("＋ Bookmark")), Btn(MenuAction.SpotNext, T("Bookmark ▶")),
+    ];
+
+    /// <summary>Time left (what matters in a headset), format, place in the list; the sensor only when it has a problem.</summary>
+    private static string PlayerSubtitle(UiState s, PlayerStatus p)
+    {
+        var parts = new List<string>
+        {
+            $"{MediaUtil.FormatTime(p.PositionMs)} / {MediaUtil.FormatTime(p.DurationMs)}" +
+            (p.DurationMs > p.PositionMs ? $" (−{MediaUtil.FormatTime(p.DurationMs - p.PositionMs)})" : ""),
+            p.FormatText,
+        };
+        if (p.SensorText.Length > 0) parts.Add(p.SensorText);
+        parts.Add($"Vol {p.VolumePercent}%");
+        parts.Add(F("{0} of {1}", p.Index + 1, p.Count));
+        if (s.Settings.ShowFps && p.Fps > 0) parts.Add($"{p.Fps:0.#} fps");
+        return string.Join("   ·   ", parts);
+    }
+
+    /// <summary>What is used less: one window away from the player bar.</summary>
+    private static UiWindow More(UiState s)
+    {
+        const float aspect = 2.4f, width = 2.0f;
+        var e = new List<UiElement>();
+        e.AddRange(Row(0.2f, 0.46f, 0.03f, 0.97f,
+            Open(WindowKind.Horizon, T("🌅 Horizon")), Open(WindowKind.Tracks, T("🔊 Audio & subs")),
+            Open(WindowKind.Info, T("📄 Video")), Open(WindowKind.Settings, T("⚙ Settings"))));
+        e.AddRange(Row(0.53f, 0.79f, 0.03f, 0.97f,
+            Tile(MenuAction.StereoView, T("👓 VR viewer"), 0, s.Settings.StereoView),
+            Tile(MenuAction.StereoView, T("📱 Screen"), 1, !s.Settings.StereoView),
+            Btn(MenuAction.Exit, T("← List")),
+            Btn(MenuAction.Back, T("← Back"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.More, T("More"), s.Player.Title, aspect, e) { Width = width };
+    }
+
+    /// <summary>"Are you sure?" for something that cannot be undone.</summary>
+    private static UiWindow Confirm(ConfirmModel c)
+    {
+        const float aspect = 2.4f, width = 1.8f;
+        var e = new List<UiElement>
+        {
+            new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.22f, 0.95f, 0.5f)) { Text = c.Detail },
+        };
+        e.AddRange(Row(0.58f, 0.88f, 0.06f, 0.94f,
+            Btn(MenuAction.ConfirmYes, c.YesText) with { Danger = c.Danger },
+            Btn(MenuAction.Back, T("Cancel"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Confirm, c.Title, "", aspect, e) { Width = width };
     }
 
     /// <summary>
@@ -104,9 +157,10 @@ public static partial class Windows
         e.AddRange(Row(0.71f, 0.95f, 0.03f, 0.97f,
             Open(WindowKind.Cuts, m.Cuts.Length > 0 ? F("Cuts ({0})", m.Cuts.Length) : T("Cuts")),
             SkipToggle(m),
-            Open(WindowKind.Format, T("Format")), Open(WindowKind.Library, T("Library")), Open(WindowKind.Settings, T("⚙ Settings")),
+            Open(WindowKind.Format, T("🎞 Format")), Open(WindowKind.Library, T("📚 Library")),
+            Btn(MenuAction.Recenter, T("⟲ Recenter")),
             Btn(MenuAction.EditMode, T("✓ Finish editing")) with { Active = true },
-            Btn(MenuAction.Exit, T("Exit"))));
+            Open(WindowKind.More, T("⋯ More"))));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Player, F("✂ Editing · {0}", p.Title), EditSubtitle(p, m), aspect, e) { Width = width };
     }
@@ -147,8 +201,8 @@ public static partial class Windows
             float x0 = left + i * (w + gap);
             e.Add(new UiElement(UiKind.Thumb, MenuAction.CutSlot, new UiRect(x0, 0.24f, x0 + w, 0.66f))
             {
-                Arg = i, Ms = c.FromMs, Danger = true,
-                Text = (m.DeleteMode ? "✕ " : "✂ ") + MediaUtil.FormatTime(c.FromMs) + " → " + MediaUtil.FormatTime(c.ToMs),
+                Arg = i, Ms = c.FromMs, Active = index == m.Selected,
+                Text = "✂ " + MediaUtil.FormatTime(c.FromMs) + " → " + MediaUtil.FormatTime(c.ToMs),
                 Detail = MediaUtil.FormatTime(c.LengthMs),
             });
         }
@@ -159,14 +213,14 @@ public static partial class Windows
             SkipToggle(m),
             Btn(MenuAction.CutPagePrev, T("◀ Page")) with { Enabled = m.Page > 0 },
             Btn(MenuAction.CutPageNext, T("Page ▶")) with { Enabled = m.Page < m.PageCount - 1 },
-            Tile(MenuAction.CutDeleteMode, m.DeleteMode ? T("Delete: on") : T("Delete: off"), 0, m.DeleteMode) with { Danger = m.DeleteMode },
-            Btn(MenuAction.Back, T("Back"))));
+            Btn(MenuAction.CutDelete, T("🗑 Delete cut")) with { Danger = true, Enabled = m.Selected >= 0 && m.Selected < m.Cuts.Length },
+            Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
         string sub = m.Cuts.Length == 0
             ? T("None yet: “✂ Cut start” where the part to remove begins and “✂ Cut end” where it ends")
             : F("{0} · {1} removed", CutsText(m.Cuts.Length), MediaUtil.FormatTime(m.RemovedMs)) +
               (m.DurationMs > 0 ? " · " + F("will be {0} long", MediaUtil.FormatTime(m.DurationMs - m.RemovedMs)) : "") +
-              " · " + (m.DeleteMode ? T("look at a cut to DELETE it") : T("look at a cut to jump to its start"));
+              " · " + T("look at a cut to jump to its start");
         if (m.Stale) sub = T("⚠ marked on another version of the file") + " · " + sub;
         return new UiWindow(WindowKind.Cuts, F("Cuts · {0}", s.Player.Title), sub, aspect, e) { Width = width };
     }
@@ -298,21 +352,21 @@ public static partial class Windows
             string name = m.Names.Length > index && m.Names[index] is { Length: > 0 } n ? " · " + n : "";
             e.Add(new UiElement(UiKind.Thumb, MenuAction.SpotSlot, new UiRect(x0, 0.24f, x0 + w, 0.66f))
             {
-                Arg = i, Ms = m.Spots[index], Danger = m.DeleteMode,
-                Text = (m.DeleteMode ? "✕ " : "") + MediaUtil.FormatTime(m.Spots[index]) + name,
+                Arg = i, Ms = m.Spots[index], Active = index == m.Selected,
+                Text = MediaUtil.FormatTime(m.Spots[index]) + name,
             });
         }
         e.AddRange(Row(0.71f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.SpotPrev, T("◀ Bookmark")), Btn(MenuAction.SpotAdd, T("＋ Bookmark")), Btn(MenuAction.SpotNext, T("Bookmark ▶")),
             Btn(MenuAction.SpotPagePrev, T("◀ Page")) with { Enabled = m.Page > 0 },
             Btn(MenuAction.SpotPageNext, T("Page ▶")) with { Enabled = m.Page < m.PageCount - 1 },
-            Tile(MenuAction.SpotDeleteMode, m.DeleteMode ? T("Delete: on") : T("Delete: off"), 0, m.DeleteMode) with { Danger = m.DeleteMode },
-            Btn(MenuAction.Back, T("Back"))));
+            Btn(MenuAction.SpotDelete, T("🗑 Delete bookmark")) with { Danger = true, Enabled = m.Selected >= 0 && m.Selected < m.Spots.Length },
+            Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
         string sub = m.Spots.Length == 0
             ? T("None yet: press “＋ Bookmark” to save the current moment")
             : F("{0} · page {1} of {2}", BookmarkCount(m.Spots.Length), m.Page + 1, m.PageCount) + " · " +
-              (m.DeleteMode ? T("look at a bookmark to DELETE it") : T("look at a bookmark to jump to it"));
+              T("look at a bookmark to jump to it");
         return new UiWindow(WindowKind.Spots, F("Bookmarks · {0}", s.Player.Title), sub, aspect, e) { Width = width };
     }
 
@@ -323,18 +377,19 @@ public static partial class Windows
         const float aspect = 1.6f, width = 2.0f;
         var e = new List<UiElement>();
         int rows = Math.Max(1, s.Info.Length / 2);
-        float top = 0.12f, h = Math.Min(0.053f, (0.86f - top) / rows);
+        float top = 0.12f, h = Math.Min(0.053f, (0.85f - top) / rows);
         for (int i = 0; i + 1 < s.Info.Length; i += 2)
         {
             float y = top + i / 2 * h;
             e.Add(new UiElement(UiKind.Info, MenuAction.None, new UiRect(0.04f, y, 0.96f, y + h)) { Text = s.Info[i], Detail = s.Info[i + 1] });
         }
-        e.Add(Btn(MenuAction.Back, T("Back")).At(new UiRect(0.04f, 0.89f, 0.25f, 0.97f)));
-        e.Add(Btn(MenuAction.Open, T("Edit format"), (int)WindowKind.Format).At(new UiRect(0.27f, 0.89f, 0.50f, 0.97f)));
-        e.Add(Btn(MenuAction.MoveVideo, T("📁 Move")).At(new UiRect(0.52f, 0.89f, 0.73f, 0.97f)));
-        e.Add(Btn(MenuAction.DeleteVideo, T("🗑 Delete video")).At(new UiRect(0.75f, 0.89f, 0.96f, 0.97f)) with { Danger = true });
+        e.AddRange(Row(0.875f, 0.975f, 0.04f, 0.96f,
+            Btn(MenuAction.Back, T("← Back")),
+            Btn(MenuAction.MoveVideo, T("📁 Move")),
+            Btn(MenuAction.ClearVideo, T("🧹 Forget its data")) with { Danger = true },
+            Btn(MenuAction.DeleteVideo, T("🗑 Delete video")) with { Danger = true }));
         e.Add(Close(aspect, width));
-        return new UiWindow(WindowKind.Info, T("Information"), s.Player.Title, aspect, e) { Width = width };
+        return new UiWindow(WindowKind.Info, T("📄 Video"), s.Player.Title, aspect, e) { Width = width };
     }
 
     /// <summary>Folders to move the playing video to, a page at a time.</summary>
@@ -423,9 +478,10 @@ public static partial class Windows
                 rows.Slider(Param.MenuShift, v.MenuShift * 100);
                 rows.Toggle(T("Gaze click"), MenuAction.GazeClick, v.GazeClick, T("look at a button for a moment to press it"));
                 rows.Slider(Param.DwellTime, v.DwellSeconds, enabled: v.GazeClick);
-                rows.Toggle(T("◀ ▶ buttons at the sides"), MenuAction.EdgeButtons, v.EdgeButtonsOn, T("previous and next always visible"));
-                rows.Tiles(T("The ◀ ▶ buttons"), MenuAction.EdgeFollowHead, v.EdgeFollowHead ? 1 : 0, [T("Fixed in the scene"), T("Follow your head")], enabled: _ => v.EdgeButtonsOn);
+                rows.Tiles(T("◀ ▶ buttons at the sides"), MenuAction.EdgeButtons, !v.EdgeButtonsOn ? 0 : v.EdgeFollowHead ? 2 : 1,
+                    T("Off"), T("Fixed in the scene"), T("Follow your head"));
                 rows.Slider(Param.EdgeAngle, v.EdgeButtonsAngle, enabled: v.EdgeButtonsOn && !v.EdgeFollowHead);
+                rows.Toggle(T("Look down to open the menu"), MenuAction.LookDownMenu, v.LookDownMenu, T("turn it off to watch lying down or looking at the floor"));
                 break;
             case 2:
                 rows.Tiles(T("Sensor mode"), MenuAction.TrackingMode, (int)v.Tracking,
@@ -453,11 +509,16 @@ public static partial class Windows
                 rows.Text(T("Saved in"), s.Storage);
                 if (s.Profiles.Length == 0)
                     rows.Text(T("Format profiles"), T("none yet · in the format editor: “Save as profile”"));
-                for (int i = 0; i < Math.Min(4, s.Profiles.Length); i++)
-                    rows.Text(i == 0 ? T("Format profiles") : "", s.Profiles[i],
-                        Btn(MenuAction.ProfileUse, T("Use in folder"), i), Btn(MenuAction.ProfileDelete, T("Delete"), i) with { Danger = true });
-                rows.Text(T("Clean up"), "", Btn(MenuAction.ClearVideo, T("This video's data")) with { Danger = true },
-                    Btn(MenuAction.ClearFolder, T("Folder format")) with { Danger = true });
+                {
+                    int pages = Math.Max(1, (s.Profiles.Length + UiState.ProfilesPerPage - 1) / UiState.ProfilesPerPage);
+                    int page = Math.Clamp(s.ProfilePage, 0, pages - 1);
+                    for (int i = page * UiState.ProfilesPerPage; i < Math.Min((page + 1) * UiState.ProfilesPerPage, s.Profiles.Length); i++)
+                        rows.Text(i == page * UiState.ProfilesPerPage ? T("Format profiles") : "", s.Profiles[i],
+                            Btn(MenuAction.ProfileUse, T("Use in folder"), i), Btn(MenuAction.ProfileDelete, T("Delete"), i) with { Danger = true });
+                    rows.Text(T("Clean up"), pages > 1 ? F("profiles: page {0} of {1}", page + 1, pages) : "",
+                        pages > 1 ? Btn(MenuAction.ProfilePage, T("More profiles ▶"), (page + 1) % pages) : null,
+                        Btn(MenuAction.ClearFolder, T("Folder format")) with { Danger = true });
+                }
                 break;
         }
         e.Add(Close(aspect, width));
@@ -475,13 +536,9 @@ public static partial class Windows
         return t.Mode == TrackingMode.Compass ? compass : $"{drift} · {compass}{bias}";
     }
 
-    /// <summary>Short sensor status for the player's status line.</summary>
-    public static string SensorChip(TrackingStatus t) => t.Mode switch
-    {
-        TrackingMode.AntiDrift => t.CompassOk ? T("Sensor: anti-drift ✓") : t.HasCompass ? T("Sensor: anti-drift (compass paused)") : T("Sensor: gyroscope"),
-        TrackingMode.GyroOnly => T("Sensor: gyroscope"),
-        _ => T("Sensor: compass"),
-    };
+    /// <summary>The sensor, for the player's status line, only when something is wrong with it ("" otherwise).</summary>
+    public static string SensorProblem(TrackingStatus t) =>
+        t.Mode == TrackingMode.AntiDrift && t.HasCompass && !t.CompassOk ? T("Sensor: anti-drift (compass paused)") : "";
 
     private sealed class SettingsRows(List<UiElement> e)
     {
@@ -552,21 +609,27 @@ public static partial class Windows
             Section(T("Folders"), 0.02f, 0.22f, 0.24f),
         };
         float y = 0.26f;
-        for (int i = 0; i < Math.Min(6, m.Folders.Length); i++)
+        int folderPage = Math.Clamp(m.FolderPage, 0, m.FolderPageCount - 1);
+        for (int i = folderPage * LibraryModel.FoldersPerPage; i < Math.Min((folderPage + 1) * LibraryModel.FoldersPerPage, m.Folders.Length); i++)
         {
             e.Add(Tile(MenuAction.LibraryFolder, m.Folders[i], i, i == m.Folder).At(new UiRect(0.02f, y, 0.24f, y + 0.065f)));
             y += 0.075f;
         }
+        if (m.FolderPageCount > 1)
+            e.Add(Btn(MenuAction.LibraryFolderPage, F("More folders ({0}/{1}) ▶", folderPage + 1, m.FolderPageCount), (folderPage + 1) % m.FolderPageCount)
+                .At(new UiRect(0.02f, 0.635f, 0.24f, 0.7f)));
         if (m.Folders.Length == 0)
             e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.02f, y, 0.24f, y + 0.065f)) { Detail = T("Choose folders in the list (outside the viewer)") });
         e.Add(new UiElement(UiKind.Toggle, MenuAction.LibrarySubfolders, new UiRect(0.02f, 0.715f, 0.24f, 0.79f)) { Text = T("Subfolders"), Active = m.Subfolders });
         e.Add(new UiElement(UiKind.Toggle, MenuAction.Shuffle, new UiRect(0.02f, 0.8f, 0.24f, 0.88f)) { Text = T("Shuffle"), Active = m.Shuffle });
         e.Add(Btn(MenuAction.Repeat, Playlist.RepeatLabel(m.Repeat)).At(new UiRect(0.02f, 0.895f, 0.24f, 0.975f)));
 
-        e.AddRange(Row(0.12f, 0.19f, 0.26f, 0.78f, LibraryModel.FilterLabels.Select((l, i) => Tile(MenuAction.LibraryFilter, l, i, i == m.Filter)).ToArray()));
-        e.Add(Btn(MenuAction.LibrarySort, F("Sort: {0}", LibraryModel.SortLabels[Math.Clamp(m.Sort, 0, 2)])).At(new UiRect(0.8f, 0.12f, 0.98f, 0.19f)));
+        e.AddRange(Row(0.135f, 0.195f, 0.26f, 0.98f, LibraryModel.FilterLabels.Select((l, i) => Tile(MenuAction.LibraryFilter, l, i, i == m.Filter)).ToArray()));
 
-        const float gx = 0.26f, gr = 0.98f, gap = 0.012f, gy0 = 0.215f, gy1 = 0.885f;
+        // Sort: every option in view (a cycling button hides them, and each try costs a gaze).
+        e.AddRange(Row(0.205f, 0.26f, 0.26f, 0.98f, LibraryModel.SortLabels.Select((l, i) =>
+            Tile(MenuAction.LibrarySort, F("Sort: {0}", l), i, i == m.Sort)).ToArray()));
+        const float gx = 0.26f, gr = 0.98f, gap = 0.012f, gy0 = 0.275f, gy1 = 0.89f;
         float cw = (gr - gx - gap * 3) / 4, ch = (gy1 - gy0 - gap) / 2;
         for (int i = 0; i < m.Items.Length && i < LibraryModel.PerPage; i++)
         {
@@ -585,8 +648,8 @@ public static partial class Windows
         e.Add(Btn(MenuAction.LibraryPageNext, T("Page ▶")).At(new UiRect(0.8f, 0.905f, 0.98f, 0.975f)) with { Enabled = m.Page < m.PageCount - 1 });
         e.Add(Close(aspect, width));
         string folder = m.Folders.Length > m.Folder ? m.Folders[m.Folder] : "";
-        return new UiWindow(WindowKind.Library, T("Library") + (folder.Length > 0 ? " · " + folder : ""),
-            VideoCount(m.Total) + " · " + T("look at a video to play it"), aspect, e) { Width = width };
+        return new UiWindow(WindowKind.Library, T("📚 Library") + (folder.Length > 0 ? " · " + folder : ""),
+            VideoCount(m.Total) + " · " + (m.Summary.Length > 0 ? m.Summary : T("look at a video to play it")), aspect, e) { Width = width };
     }
 
     // ---- Horizon ----
@@ -602,7 +665,7 @@ public static partial class Windows
             Btn(MenuAction.YawLeft, T("Turn ←"), repeat: true), Btn(MenuAction.YawRight, T("Turn →"), repeat: true)));
         e.AddRange(Row(0.67f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.SetHorizon, T("Set with your head")), Btn(MenuAction.ResetHorizon, T("Reset")),
-            Btn(MenuAction.RecenterAim, T("Recenter with your head")), Btn(MenuAction.Back, T("Back"))));
+            Btn(MenuAction.RecenterAim, T("Recenter with your head")), Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
         string sub = f is null ? "" : F("tilt {0} · level {1} · turn {2} · this video only", Deg(f.Pitch), Deg(f.Roll), Deg(f.Yaw));
         return new UiWindow(WindowKind.Horizon, T("Horizon"), sub, aspect, e) { Width = width };
@@ -615,19 +678,25 @@ public static partial class Windows
         const float aspect = 2.6f, width = 2.2f;
         var t = s.Tracks;
         var e = new List<UiElement> { Section(T("Audio"), 0.03f, 0.2f, 0.97f) };
+        int page = Math.Clamp(t.Page, 0, t.PageCount - 1);
         if (t.Audio.Length == 0)
             e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.03f, 0.27f, 0.97f, 0.39f)) { Detail = T("This video has only one audio track (or none)") });
         else
-            e.AddRange(Row(0.27f, 0.39f, 0.03f, 0.97f, t.Audio.Take(5).Select((a, i) => Tile(MenuAction.AudioTrack, a, i, i == t.SelectedAudio)).ToArray()));
+            e.AddRange(Row(0.27f, 0.39f, 0.03f, 0.97f, t.Audio.Skip(page * TracksModel.PerPage).Take(TracksModel.PerPage)
+                .Select((a, i) => Tile(MenuAction.AudioTrack, a, page * TracksModel.PerPage + i, page * TracksModel.PerPage + i == t.SelectedAudio)).ToArray()));
         e.Add(Section(T("Subtitles"), 0.03f, 0.43f, 0.97f));
         var subs = new List<UiElement> { Tile(MenuAction.SubtitleTrack, T("Off"), -1, t.SelectedSubtitle < 0) };
-        subs.AddRange(t.Subtitles.Take(5).Select((x, i) => Tile(MenuAction.SubtitleTrack, x, i, i == t.SelectedSubtitle)));
+        subs.AddRange(t.Subtitles.Skip(page * TracksModel.PerPage).Take(TracksModel.PerPage)
+            .Select((x, i) => Tile(MenuAction.SubtitleTrack, x, page * TracksModel.PerPage + i, page * TracksModel.PerPage + i == t.SelectedSubtitle)));
         e.AddRange(Row(0.5f, 0.62f, 0.03f, 0.97f, subs.ToArray()));
         var spec = Params.Spec(Param.SubtitleSize);
         e.AddRange(SliderRow(Param.SubtitleSize, spec, s.Settings.SubtitleSize, spec.Standard, true, "", 0.68f, 0.79f, 0.03f, 0.97f,
             MathF.Abs(s.Settings.SubtitleSize - spec.Standard) < 0.01f, labelWidth: 0.25f));
-        e.Add(Btn(MenuAction.Back, T("Back")).At(new UiRect(0.03f, 0.85f, 0.3f, 0.96f)));
-        e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.32f, 0.85f, 0.97f, 0.96f))
+        e.Add(Btn(MenuAction.Back, T("← Back")).At(new UiRect(0.03f, 0.85f, 0.25f, 0.96f)));
+        if (t.PageCount > 1)
+            e.Add(Btn(MenuAction.TracksPage, F("More tracks ({0}/{1}) ▶", page + 1, t.PageCount), (page + 1) % t.PageCount)
+                .At(new UiRect(0.27f, 0.85f, 0.5f, 0.96f)));
+        e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(t.PageCount > 1 ? 0.52f : 0.27f, 0.85f, 0.97f, 0.96f))
         { Detail = T("Subtitle .srt files named like the video are found automatically") });
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Tracks, T("Audio and subtitles"), s.Player.Title, aspect, e) { Width = width };
@@ -698,7 +767,7 @@ public static partial class Windows
         };
     }
 
-    private static UiElement Btn(MenuAction a, string text, int arg = 0, bool repeat = false) =>
+    internal static UiElement Btn(MenuAction a, string text, int arg = 0, bool repeat = false) =>
         new(UiKind.Button, a, default) { Text = text, Arg = arg, Repeatable = repeat };
 
     private static UiElement Open(WindowKind w, string text) => Btn(MenuAction.Open, text, (int)w);

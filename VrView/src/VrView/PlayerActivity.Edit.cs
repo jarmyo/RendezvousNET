@@ -13,7 +13,7 @@ public partial class PlayerActivity
     private bool _editMode;
     private long _cutStart = -1;
     private int _cutPage;
-    private bool _cutDeleteMode;
+    private int _cutSelected = -1;
     // The cuts were marked on another version of the file (its duration changed): shown, never skipped.
     private bool _cutsStale;
     // Position at the previous tick, to tell playing into a cut from jumping into it.
@@ -33,8 +33,8 @@ public partial class PlayerActivity
     {
         _editMode = !_editMode;
         _cutStart = -1;
-        _cutDeleteMode = false;
-        _spotDeleteMode = false;
+        _cutSelected = -1;
+        _spotSelected = -1;
         // The spots window belongs to watching and the cuts window to editing.
         int i = _windows.IndexOf(_editMode ? WindowKind.Spots : WindowKind.Cuts);
         if (i >= 0) _windows[i] = _editMode ? WindowKind.Cuts : WindowKind.Spots;
@@ -94,23 +94,26 @@ public partial class PlayerActivity
         else Notify(_state.Cuts.Count == 0 ? T("No cuts yet") : noneMessage);
     }
 
-    /// <summary>A cut thumbnail was chosen: jump to its start, or delete it in delete mode.</summary>
+    /// <summary>A cut thumbnail was chosen: jump to its start and select it (looking never deletes).</summary>
     private void UseCut(int index)
     {
         if (index < 0 || index >= _state.Cuts.Count) return;
+        _cutSelected = index;
+        SeekTo(_state.Cuts[index].FromMs);
+    }
+
+    private void DeleteSelectedCut()
+    {
+        int index = _cutSelected;
+        if (index < 0 || index >= _state.Cuts.Count) return;
         var cut = _state.Cuts[index];
-        if (_cutDeleteMode)
-        {
-            _state.Cuts.RemoveAt(index);
-            if (_state.Cuts.Count == 0) { _state.CutsDurationMs = 0; _cutDeleteMode = false; _cutsStale = false; }
-            SaveVideoState();
-            SpotsChanged();
-            _cutPage = Math.Min(_cutPage, Math.Max(0, (_state.Cuts.Count - 1) / EditModel.PerPage));
-            Notify(F("Cut deleted ({0} → {1})", MediaUtil.FormatTime(cut.FromMs), MediaUtil.FormatTime(cut.ToMs)));
-            return;
-        }
-        SeekTo(cut.FromMs);
-        CloseWindow(all: true);
+        _state.Cuts.RemoveAt(index);
+        _cutSelected = -1;
+        if (_state.Cuts.Count == 0) { _state.CutsDurationMs = 0; _cutsStale = false; }
+        SaveVideoState();
+        SpotsChanged();
+        _cutPage = Math.Min(_cutPage, Math.Max(0, (_state.Cuts.Count - 1) / EditModel.PerPage));
+        Notify(F("Cut deleted ({0} → {1})", MediaUtil.FormatTime(cut.FromMs), MediaUtil.FormatTime(cut.ToMs)));
     }
 
     private bool HandleEditAction(MenuAction action, int arg)
@@ -132,7 +135,7 @@ public partial class PlayerActivity
                 break;
             case MenuAction.CutPagePrev: _cutPage = Math.Max(0, _cutPage - 1); break;
             case MenuAction.CutPageNext: _cutPage = Math.Min(Math.Max(0, (_cuts.Length - 1) / EditModel.PerPage), _cutPage + 1); break;
-            case MenuAction.CutDeleteMode: _cutDeleteMode = !_cutDeleteMode; break;
+            case MenuAction.CutDelete: DeleteSelectedCut(); break;
             case MenuAction.CutSlot: UseCut(_cutPage * EditModel.PerPage + arg); break;
             default: return false;
         }
@@ -179,7 +182,7 @@ public partial class PlayerActivity
     {
         _cutStart = -1;
         _cutPage = 0;
-        _cutDeleteMode = false;
+        _cutSelected = -1;
         _cutsStale = false;
         _lastTickPosition = -1;
     }
@@ -187,6 +190,8 @@ public partial class PlayerActivity
     /// <summary>Refreshes the cut snapshots (with the spots: <see cref="SpotsChanged"/>).</summary>
     private void CutsChanged()
     {
+        if (_cutSelected >= 0 && (_cutSelected >= _state.Cuts.Count || _cutSelected >= _cuts.Length ||
+            _state.Cuts[_cutSelected] != _cuts[_cutSelected])) _cutSelected = -1;
         _cuts = _state.Cuts.ToArray();
         _cutRangesDuration = -1;
     }
@@ -201,7 +206,7 @@ public partial class PlayerActivity
                 : [];
         }
         float pending = _cutStart >= 0 && duration > 0 ? Math.Clamp((float)_cutStart / duration, 0f, 1f) : -1;
-        return new EditModel(_editMode, _cuts, _cutRanges, _cutStart, pending, _settings.SkipCuts, _cutPage, _cutDeleteMode,
+        return new EditModel(_editMode, _cuts, _cutRanges, _cutStart, pending, _settings.SkipCuts, _cutPage, _cutSelected,
             duration, _cutsStale, _frames.Version);
     }
 

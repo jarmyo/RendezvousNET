@@ -371,12 +371,16 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         _settings.LastVideoName = item.Name;
         _state = _store.Get(item);
         _stateItem = item;
+        // "Recent" in the library, and no longer "new".
+        _state.LastPlayedMs = Java.Lang.JavaSystem.CurrentTimeMillis();
+        _store.Save(item, _state);
         _videoWidth = _videoHeight = 0;
         _spherical = null;
         _facts = null;
         _editScope = null;
         _spotPage = 0;
-        _spotDeleteMode = false;
+        _spotSelected = -1;
+        _tracksPage = 0;
         ResetEditForNewVideo();
         _subtitle = null;
         _audioTracks = [];
@@ -386,7 +390,8 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         _selectedAudio = _selectedSubtitle = -1;
         RefreshFormat();
         SpotsChanged();
-        if (_store.IsReadOnlyFolder(item))
+        // Once per folder, not at every video of it.
+        if (_store.IsReadOnlyFolder(item) && _readOnlyWarned.Add(MediaUtil.TreeOf(item.Location) ?? item.Location))
             Notify(T("To save vrview.json in the folder, choose it again in the list."), longer: true);
         if (_openedOnce && _settings.AutoRecenter) _renderer.RequestRecenter(yawOnly: true);
         _openedOnce = true;
@@ -484,11 +489,15 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         RefreshUi();
     }
 
+    private readonly HashSet<string> _readOnlyWarned = [];
+
     private void OnCompletion()
     {
         if (_stateItem is { } item)
         {
+            // Seen to the end: it starts over next time, but it no longer counts as unwatched.
             _state.PositionMs = 0;
+            _state.Watched = true;
             _store.Save(item, _state);
         }
         int before = _playlist.CurrentIndex;
@@ -527,7 +536,9 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         else
         {
             ReleasePlayer();
-            ShowOverlay(true);
+            // In the headset the touch bar is not seen: open the player window there.
+            if (_settings.StereoView) OpenWindow(WindowKind.Player, Source.Vr);
+            else ShowOverlay(true);
         }
     }
 
@@ -646,17 +657,13 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         _overlay.SetPadding(Dp(12), Dp(6), Dp(12), Dp(6));
         _overlay.Clickable = true; // swallow touches so they do not reach the GL view
 
+        // Same windows, names and order as the bar inside the headset (then what is under "⋯ More" there).
         var top = ButtonRow(_overlay);
         top.AddView(OverlayButton(T("← List"), (_, _) => Finish()));
-        _viewButton = OverlayButton("", (_, _) => ToggleStereoView());
-        top.AddView(_viewButton);
-        _editButton = OverlayButton("", (_, _) => HandleAction(MenuAction.EditMode, 0, Source.Touch));
-        top.AddView(_editButton);
         foreach (var (kind, label) in new[]
                  {
-                     (WindowKind.Format, T("Format")), (WindowKind.Spots, T("Bookmarks")), (WindowKind.Cuts, T("Cuts")),
-                     (WindowKind.Horizon, T("Horizon")), (WindowKind.Tracks, T("Audio & subs")), (WindowKind.Info, T("Info")),
-                     (WindowKind.Library, T("Library")), (WindowKind.Settings, T("⚙ Settings")),
+                     (WindowKind.Spots, T("🔖 Bookmarks")), (WindowKind.Cuts, T("✂ Cuts")), (WindowKind.Format, T("🎞 Format")),
+                     (WindowKind.Library, T("📚 Library")),
                  })
         {
             var b = OverlayButton(label, (_, _) => OpenWindow(kind, Source.Touch));
@@ -667,6 +674,16 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         var nameSpot = OverlayButton(T("✎ Name bookmark"), (_, _) => NameSpot());
         top.AddView(nameSpot);
         _viewModeButtons.Add(nameSpot);
+        _editButton = OverlayButton("", (_, _) => HandleAction(MenuAction.EditMode, 0, Source.Touch));
+        top.AddView(_editButton);
+        foreach (var (kind, label) in new[]
+                 {
+                     (WindowKind.Horizon, T("🌅 Horizon")), (WindowKind.Tracks, T("🔊 Audio & subs")), (WindowKind.Info, T("📄 Video")),
+                     (WindowKind.Settings, T("⚙ Settings")),
+                 })
+            top.AddView(OverlayButton(label, (_, _) => OpenWindow(kind, Source.Touch)));
+        _viewButton = OverlayButton("", (_, _) => ToggleStereoView());
+        top.AddView(_viewButton);
         top.AddView(OverlayButton(T("✕ Hide"), (_, _) => ShowOverlay(false)));
 
         _titleText = new TextView(this) { Ellipsize = Android.Text.TextUtils.TruncateAt.Middle };
@@ -704,17 +721,13 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         _overlay.AddView(seekRow);
 
         var controls = ButtonRow(_overlay);
-        controls.AddView(OverlayButton("|◀", (_, _) => HandleAction(MenuAction.Prev, 0, Source.Touch)));
-        controls.AddView(OverlayButton("◀◀ 10", (_, _) => HandleAction(MenuAction.Back10, 0, Source.Touch)));
-        _playButton = OverlayButton("", (_, _) => HandleAction(MenuAction.PlayPause, 0, Source.Touch));
-        controls.AddView(_playButton);
-        controls.AddView(OverlayButton("10 ▶▶", (_, _) => HandleAction(MenuAction.Fwd10, 0, Source.Touch)));
-        controls.AddView(OverlayButton("▶|", (_, _) => HandleAction(MenuAction.Next, 0, Source.Touch)));
-        foreach (var (action, label) in new[] { (MenuAction.SpotPrev, T("◀ Bookmark")), (MenuAction.SpotAdd, T("＋ Bookmark")), (MenuAction.SpotNext, T("Bookmark ▶")) })
+        foreach (var t in Windows.TransportRow(new PlayerStatus("", 0, 0, false, 0, 0, 0, "", "", 0)))
         {
-            var b = OverlayButton(label, (_, _) => HandleAction(action, 0, Source.Touch));
+            var action = t.Action;
+            var b = OverlayButton(t.Text, (_, _) => HandleAction(action, 0, Source.Touch));
             controls.AddView(b);
-            _viewModeButtons.Add(b);
+            if (action == MenuAction.PlayPause) _playButton = b;
+            if (action is MenuAction.SpotPrev or MenuAction.SpotAdd or MenuAction.SpotNext) _viewModeButtons.Add(b);
         }
         // Edit mode: fine seeking and cuts in place of the spots.
         _cutButton = OverlayButton("", (_, _) => HandleAction(MenuAction.CutMark, 0, Source.Touch));
@@ -732,9 +745,9 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
             controls.AddView(b);
             _editModeButtons.Add(b);
         }
-        controls.AddView(OverlayButton(T("Recenter"), (_, _) => HandleAction(MenuAction.Recenter, 0, Source.Touch)));
-        controls.AddView(OverlayButton("Vol −", (_, _) => HandleAction(MenuAction.VolDown, 0, Source.Touch)));
-        controls.AddView(OverlayButton("Vol +", (_, _) => HandleAction(MenuAction.VolUp, 0, Source.Touch)));
+        controls.AddView(OverlayButton(T("⟲ Recenter"), (_, _) => HandleAction(MenuAction.Recenter, 0, Source.Touch)));
+        controls.AddView(OverlayButton("🔉 −", (_, _) => HandleAction(MenuAction.VolDown, 0, Source.Touch)));
+        controls.AddView(OverlayButton("🔊 +", (_, _) => HandleAction(MenuAction.VolUp, 0, Source.Touch)));
 
         _root.AddView(_overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,
             ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom));
@@ -822,7 +835,7 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
             _seekBar.Progress = d > 0 ? (int)(Position * 1000 / d) : 0;
         }
         _playButton.Text = p.Playing ? T("II Pause") : T("▶ Play");
-        _viewButton.Text = _settings.StereoView ? T("View: VR viewer") : T("View: screen");
+        _viewButton.Text = _settings.StereoView ? T("👓 VR viewer") : T("📱 Screen");
         if (_editMode) _spotMarks.SetCuts(_cuts, _cutStart, Duration);
         else _spotMarks.SetSpots(_spots, Duration);
         UpdateOverlayMode();
@@ -853,13 +866,19 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
                 if (_dragging)
                 {
                     // Drag the picture with the finger.
-                    float radPerPx = _settings.Fov * VrMath.Deg2Rad / Math.Max(1, _glView.Height);
+                    float radPerPx = _settings.ActiveFov * VrMath.Deg2Rad / Math.Max(1, _glView.Height);
                     _renderer.TouchYaw -= dx * radPerPx;
                     _renderer.TouchPitch = Math.Clamp(_renderer.TouchPitch - dy * radPerPx, -1.4f, 1.4f);
                 }
                 break;
             case MotionEventActions.Up:
                 if (!_dragging && !_scaling && ev.EventTime - _downTime < 400) OnTap();
+                // Holding the viewer's button (or a finger) recenters: the most frequent fix in a headset.
+                else if (!_dragging && !_scaling && ev.EventTime - _downTime >= LongPressMs && !_renderer.Capturing)
+                {
+                    HandleAction(MenuAction.Recenter, 0, Source.Vr);
+                    Notify(T("Recentered"));
+                }
                 _scaling = false;
                 break;
         }
@@ -881,6 +900,8 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         else ShowOverlay(_overlay.Visibility != ViewStates.Visible);
     }
 
+    private const long LongPressMs = 700;
+
     private sealed class ScaleListener(PlayerActivity owner) : ScaleGestureDetector.SimpleOnScaleGestureListener
     {
         public override bool OnScaleBegin(ScaleGestureDetector? detector)
@@ -892,7 +913,8 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         public override bool OnScale(ScaleGestureDetector? detector)
         {
             if (detector is null || owner._settings.StereoView) return false;
-            owner._settings.Fov = Math.Clamp(owner._settings.Fov / detector.ScaleFactor, 40f, 130f);
+            // The screen view's own zoom: the viewer's field of view (set by its QR code) stays as it is.
+            owner._settings.ScreenFov = Math.Clamp(owner._settings.ScreenFov / detector.ScaleFactor, 40f, 130f);
             owner.PushConfig();
             return true;
         }

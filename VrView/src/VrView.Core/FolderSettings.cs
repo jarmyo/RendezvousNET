@@ -37,6 +37,8 @@ public sealed class FolderSettings
             Pitch = e.Horizon?.Pitch ?? e.Pitch,
             Roll = e.Horizon?.Roll ?? e.Roll,
             Yaw = e.Horizon?.Yaw ?? e.Yaw,
+            Watched = e.Watched,
+            LastPlayedMs = Math.Max(0, e.Played),
         };
         foreach (var s in e.Spots ?? [])
             if (SpotList.Add(state.Spots, s.At) && !string.IsNullOrWhiteSpace(s.Name))
@@ -70,6 +72,8 @@ public sealed class FolderSettings
             Cuts = state.Cuts.Count > 0
                 ? new CutsEntry { Duration = state.CutsDurationMs, Ranges = state.Cuts.Select(c => new[] { c.FromMs, c.ToMs }).ToList() }
                 : null,
+            Watched = state.Watched,
+            Played = state.LastPlayedMs,
         };
     }
 
@@ -91,6 +95,8 @@ public sealed class FolderSettings
             Pitch = source.Pitch,
             Roll = source.Roll,
             Yaw = source.Yaw,
+            Watched = source.Watched,
+            LastPlayedMs = source.LastPlayedMs,
         };
         int moved = 0, merged = 0;
         foreach (long spot in source.Spots)
@@ -276,6 +282,10 @@ public sealed class VideoEntry
     public HorizonEntry? Horizon { get; set; }
     public List<SpotEntry>? Spots { get; set; }
     public CutsEntry? Cuts { get; set; }
+    /// <summary>Played to the end at least once.</summary>
+    public bool Watched { get; set; }
+    /// <summary>Last opened, Unix milliseconds.</summary>
+    public long Played { get; set; }
 
     // Version 1 (read only; moved into Horizon when parsing).
     public float Pitch { get; set; }

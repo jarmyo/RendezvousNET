@@ -11,10 +11,10 @@ public enum MenuAction
     // Horizon
     PitchUp, PitchDown, RollLeft, RollRight, YawLeft, YawRight, ResetHorizon, SetHorizon, RecenterAim,
     // Spots
-    SpotAdd, SpotPrev, SpotNext, SpotPagePrev, SpotPageNext, SpotDeleteMode, SpotSlot,
+    SpotAdd, SpotPrev, SpotNext, SpotPagePrev, SpotPageNext, SpotDelete, SpotSlot,
     // Edit mode: switch, fine seeking and parts marked for removal ("cortes")
     EditMode, Back1, Fwd1, CutMark, CutCancel, CutToHere, CutFromHere, CutPrev, CutNext, CutSkip,
-    CutPagePrev, CutPageNext, CutDeleteMode, CutSlot,
+    CutPagePrev, CutPageNext, CutDelete, CutSlot,
     // Format editor (Arg = Projection / StereoMode / Param / FormatScope)
     FormatProjection, FormatEyes, FormatSwap, FormatLens, ParamSet, ParamMinus, ParamPlus, ParamReset,
     NadirToggle, HorizonToggle, FormatScope, FormatAuto,
@@ -24,6 +24,7 @@ public enum MenuAction
     CalibrationStep, ViewerReset, ShowFps,
     // Library (Arg = folder index / filter / sort / slot)
     LibraryFolder, LibraryFilter, LibrarySort, LibraryItem, LibraryPagePrev, LibraryPageNext, LibraryContinue, LibrarySubfolders,
+    LibraryFolderPage, ProfilePage, TracksPage,
     // Tracks (Arg = track index, -1 = off)
     AudioTrack, SubtitleTrack,
     // Moves the current video to the trash (Android asks for confirmation)
@@ -42,10 +43,12 @@ public enum MenuAction
     DeleteToTrash, DeletePermanently, AllowSilentTrash,
     // Moving the playing video to another folder of the chosen one (MoveTo: Arg = folder index)
     MoveVideo, MoveTo, MovePage,
+    // The "yes" of a confirmation window (runs the action it asked about)
+    ConfirmYes,
 }
 
 /// <summary>The windows of the VR interface (and of the touch overlay).</summary>
-public enum WindowKind { Player, Format, Spots, Info, Settings, Library, Horizon, Calibration, Tracks, Cuts, Browser, Delete, Move }
+public enum WindowKind { Player, Format, Spots, Info, Settings, Library, Horizon, Calibration, Tracks, Cuts, Browser, Delete, Move, More, Confirm }
 
 /// <summary>How an element looks and reacts.</summary>
 public enum UiKind
@@ -112,7 +115,7 @@ public sealed record UiElement(UiKind Kind, MenuAction Action, UiRect Rect)
 }
 
 /// <summary>What the reticle or a finger points at.</summary>
-public readonly record struct UiHit(MenuAction Action, float Fraction, bool Repeatable, int Arg, int Index, bool Accelerate = false)
+public readonly record struct UiHit(MenuAction Action, float Fraction, bool Repeatable, int Arg, int Index, bool Accelerate = false, bool Danger = false)
 {
     public static UiHit None => new(MenuAction.None, 0f, false, 0, -1);
 
@@ -126,10 +129,10 @@ public sealed record UiWindow(WindowKind Kind, string Title, string Subtitle, fl
     /// <summary>Width in meters at the panel distance (2 m).</summary>
     public float Width { get; init; } = 2.2f;
 
-    /// <summary>Square "✕" (11 cm at 2 m) in the top-right corner of a window.</summary>
+    /// <summary>Square "✕" (14 cm at 2 m, an easy target for the gaze) in the top-right corner of a window.</summary>
     public static UiRect CloseRect(float aspect, float widthMeters)
     {
-        float w = 0.11f / widthMeters, h = 0.11f * aspect / widthMeters;
+        float w = 0.14f / widthMeters, h = 0.14f * aspect / widthMeters;
         return new UiRect(0.985f - w, 0.02f, 0.985f, 0.02f + h);
     }
 
@@ -140,7 +143,7 @@ public sealed record UiWindow(WindowKind Kind, string Title, string Subtitle, fl
             var e = Elements[i];
             if (!e.Clickable || !e.Rect.Contains(u, v)) continue;
             float fraction = e.Kind is UiKind.Slider or UiKind.Seek ? Math.Clamp((u - e.Rect.X0) / e.Rect.Width, 0f, 1f) : 0f;
-            return new UiHit(e.Action, fraction, e.Repeatable, e.Arg, i, e.Accelerate);
+            return new UiHit(e.Action, fraction, e.Repeatable, e.Arg, i, e.Accelerate, e.Danger);
         }
         return UiHit.None;
     }
@@ -152,19 +155,26 @@ public sealed record UiWindow(WindowKind Kind, string Title, string Subtitle, fl
 /// <summary>
 /// "Look at it to click it": fires once the gaze rests on the same target for the dwell time,
 /// and keeps firing for repeatable targets — faster and faster for accelerating ones (slider − / +).
+/// Red (dangerous) targets need the gaze twice as long and never repeat, so a glance that lingers
+/// on "Delete" or "Exit" does not fire it.
 /// </summary>
 public sealed class GazeDwell
 {
     private (MenuAction Action, int Key) _target;
     private float _elapsed;
     private bool _fired;
-    private bool _repeatable, _accelerate;
+    private bool _repeatable, _accelerate, _slow;
     private int _repeats;
 
     public float DwellSeconds { get; set; } = 1.4f;
     public float RepeatSeconds { get; set; } = 0.5f;
 
-    private float Interval => !_fired ? DwellSeconds
+    /// <summary>How much longer red targets need.</summary>
+    public const float DangerFactor = 2f;
+
+    private float FirstDwell => _slow ? DwellSeconds * DangerFactor : DwellSeconds;
+
+    private float Interval => !_fired ? FirstDwell
         : _accelerate ? RepeatSeconds / (_repeats >= 12 ? 5f : _repeats >= 4 ? 2.5f : 1f)
         : RepeatSeconds;
 
@@ -177,11 +187,13 @@ public sealed class GazeDwell
     /// <param name="repeatable">Whether holding the gaze keeps clicking.</param>
     /// <param name="dt">Seconds since the last update.</param>
     /// <param name="accelerate">Repeat faster the longer the gaze stays.</param>
+    /// <param name="danger">A red target: twice the dwell time, no repeat.</param>
     /// <returns>True when a click should be performed now.</returns>
-    public bool Update(MenuAction action, int key, bool repeatable, float dt, bool accelerate = false)
+    public bool Update(MenuAction action, int key, bool repeatable, float dt, bool accelerate = false, bool danger = false)
     {
-        _repeatable = repeatable;
+        _repeatable = repeatable && !danger;
         _accelerate = accelerate;
+        _slow = danger;
         if ((action, key) != _target)
         {
             _target = (action, key);
@@ -194,12 +206,12 @@ public sealed class GazeDwell
         _elapsed += dt;
         if (!_fired)
         {
-            if (_elapsed < DwellSeconds) return false;
+            if (_elapsed < FirstDwell) return false;
             _fired = true;
             _elapsed = 0f;
             return true;
         }
-        if (repeatable && _elapsed >= Interval)
+        if (_repeatable && _elapsed >= Interval)
         {
             _elapsed = 0f;
             _repeats++;

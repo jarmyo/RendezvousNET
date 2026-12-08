@@ -57,13 +57,13 @@ internal sealed class MenuPainter : IDisposable
 
         // Header: title and subtitle (0.14 m band).
         _text.TextAlign = Paint.Align.Left;
-        _text.TextSize = 0.05f * px;
+        _text.TextSize = 0.055f * px;
         _text.FakeBoldText = true;
         _text.Color = Color.White;
         float closeLeft = w.Elements.FirstOrDefault(e => e.Action == MenuAction.Hide)?.Rect.X0 * W ?? W;
         c.DrawText(Ellipsize(w.Title, closeLeft - 0.06f * px), 0.03f * px, 0.065f * px, _text);
         _text.FakeBoldText = false;
-        _text.TextSize = 0.036f * px;
+        _text.TextSize = 0.04f * px;
         _text.Color = DimText;
         c.DrawText(Ellipsize(w.Subtitle, closeLeft - 0.06f * px), 0.03f * px, 0.12f * px, _text);
 
@@ -128,7 +128,7 @@ internal sealed class MenuPainter : IDisposable
         _text.Color = !e.Enabled ? DisabledText : hover ? Color.Black : Color.White;
         _text.TextAlign = Paint.Align.Center;
         bool twoLines = e.Detail.Length > 0;
-        float size = Math.Min(r.Height() * (twoLines ? 0.34f : 0.42f), 0.04f * px);
+        float size = Math.Min(r.Height() * (twoLines ? 0.36f : 0.46f), 0.046f * px);
         _text.TextSize = size;
         _text.FakeBoldText = e.Active && e.Kind == UiKind.Tab;
         if (!twoLines) DrawFitted(c, e.Text, r);
@@ -146,7 +146,7 @@ internal sealed class MenuPainter : IDisposable
     {
         _text.TextAlign = Paint.Align.Left;
         bool both = e.Text.Length > 0 && e.Detail.Length > 0;
-        float size = Math.Min(r.Height() * (both ? 0.36f : 0.5f), 0.034f * px);
+        float size = Math.Min(r.Height() * (both ? 0.38f : 0.5f), 0.038f * px);
         _text.TextSize = size;
         _text.Color = !e.Enabled ? DisabledText : e.Active ? Color.White : DimText;
         _text.FakeBoldText = e.Active;

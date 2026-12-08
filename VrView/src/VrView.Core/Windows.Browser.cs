@@ -95,7 +95,7 @@ public static partial class Windows
             Btn(MenuAction.WebStar, m.SiteSaved ? T("★ Site") : T("☆ Site"))));
         e.AddRange(Row(0.75f, 0.95f, 0.02f, 0.98f,
             Btn(MenuAction.WebFullscreen, T("⛶ Video in VR")),
-            Btn(MenuAction.WebPlayer, m.VideoCount > 0 ? F("🎬 Player ({0})", m.VideoCount) : T("🎬 Player")) with { Enabled = m.VideoCount > 0 },
+            Btn(MenuAction.WebPlayer, m.VideoCount > 0 ? F("🎬 Videos ({0})", m.VideoCount) : T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
             Btn(MenuAction.WebPhone, T("📱 Phone screen")),
             Btn(MenuAction.Exit, T("Exit"))));
         string sub = m.Progress < 100 ? F("Loading… {0}%", m.Progress) + "   ·   " + m.Url : m.Url;
@@ -182,7 +182,7 @@ public static partial class Windows
             }));
         e.AddRange(Row(0.69f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.WebFormats, F("Format: {0}", m.Format.ShortLabel)),
-            Btn(MenuAction.WebPlayer, T("🎬 Player")) with { Enabled = m.VideoCount > 0 },
+            Btn(MenuAction.WebPlayer, T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
             Btn(MenuAction.WebExitFullscreen, T("✕ Exit fullscreen"))));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Browser, m.Title.Length > 0 ? m.Title : T("VR browser"),
@@ -203,7 +203,7 @@ public static partial class Windows
             float right = 0.03f + (0.94f + 0.012f) * tiles.Length / perRow - 0.012f;
             e.AddRange(Row(0.2f + row * 0.19f, 0.35f + row * 0.19f, 0.03f, right, tiles));
         }
-        e.AddRange(Row(0.82f, 0.95f, 0.65f, 0.97f, Btn(MenuAction.Back, T("Back"))));
+        e.AddRange(Row(0.82f, 0.95f, 0.65f, 0.97f, Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Browser, T("Video format"), T("How the video was filmed: flat, 180° or 360°, and in 3D"), aspect, e) { Width = width };
     }
@@ -251,7 +251,7 @@ public static partial class Windows
         e.AddRange(Row(0.82f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.WebOptionsPage, T("◀ Page"), -1) with { Enabled = page > 0 },
             Btn(MenuAction.WebOptionsPage, T("Page ▶"), 1) with { Enabled = page < pages - 1 },
-            Btn(MenuAction.Back, m.MultipleChoice ? T("Done") : T("Back"))));
+            Btn(MenuAction.Back, m.MultipleChoice ? T("Done") : T("← Back"))));
         e.Add(Close(aspect, width));
         string title = m.FieldHint.Length > 0 ? m.FieldHint : T("Choose an option");
         string sub = pages > 1 ? F("{0} of {1}", page + 1, pages) : m.MultipleChoice ? T("Choose one or more") : "";
@@ -285,7 +285,7 @@ public static partial class Windows
         e.AddRange(Row(0.82f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.WebSitesPage, T("◀ Page"), -1) with { Enabled = page > 0 },
             Btn(MenuAction.WebSitesPage, T("Page ▶"), 1) with { Enabled = page < pages - 1 },
-            Btn(MenuAction.Back, T("Back"))));
+            Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Browser, T("★ Favorites"), F("{0} of {1}", page + 1, pages), aspect, e) { Width = width };
     }

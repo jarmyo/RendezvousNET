@@ -737,7 +737,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
                 var bookmarks = _settings.Bookmarks;
                 bool saved = bookmarks.ToggleSite(_pageUrl, _pageTitle);
                 _settings.Bookmarks = bookmarks;
-                Toast.MakeText(this, saved ? T("Site saved to favorites") : T("Site removed from favorites"), ToastLength.Short)!.Show();
+                Notify(saved ? T("Site saved to favorites") : T("Site removed from favorites"));
                 break;
             }
             case MenuAction.WebFullscreen: EnterFullscreen(); break;
@@ -760,7 +760,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             case MenuAction.WebAddress: OpenKeyboard(KeyboardTarget.Address); break;
             case MenuAction.WebKeyboard:
                 if (_field.Typable) OpenKeyboard(KeyboardTarget.Page);
-                else Toast.MakeText(this, T("Nothing to type into: tap a text field of the page first"), ToastLength.Short)!.Show();
+                else Notify(T("Nothing to type into: tap a text field of the page first"));
                 break;
             case MenuAction.WebKey:
                 TypeText(BrowserUiModel.KeyText((char)arg, _kbShift));
@@ -840,7 +840,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             string s = Unquote(result);
             if (s.Length == 0)
             {
-                Toast.MakeText(this, T("No video on this page: start it and try again"), ToastLength.Long)!.Show();
+                Notify(T("No video on this page: start it and try again"), longer: true);
                 return;
             }
             var parts = s.Split('x');
@@ -1133,5 +1133,23 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     private sealed class BackCallback(Action onBack) : Java.Lang.Object, Android.Window.IOnBackInvokedCallback
     {
         public void OnBackInvoked() => onBack();
+    }
+
+    private int _noticeId;
+
+    /// <summary>
+    /// A short message inside the headset, in both eyes (a toast on the phone's screen is not seen there),
+    /// like VrView's player; a toast when the VR view is off.
+    /// </summary>
+    private void Notify(string text, bool longer = false)
+    {
+        if (!_settings.StereoView)
+        {
+            Toast.MakeText(this, text, longer ? ToastLength.Long : ToastLength.Short)!.Show();
+            return;
+        }
+        int id = ++_noticeId;
+        _renderer.Notice = text;
+        _handler.PostDelayed(() => { if (id == _noticeId) _renderer.Notice = null; }, longer ? 4500 : 2500);
     }
 }

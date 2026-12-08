@@ -9,7 +9,7 @@ public sealed record ViewSettings(
     int LensLevel = 0,
     bool GazeClick = true,
     float DwellSeconds = 1.4f,
-    int ControlsSize = 1,
+    int ControlsSize = 2,
     float Opacity = 0.9f,
     float MenuShift = 0f,
     bool HighQuality = true,
@@ -67,11 +67,14 @@ public sealed record FormatEditorModel(
     public bool HasHorizon => Pitch != 0 || Roll != 0 || Yaw != 0;
 }
 
-/// <summary>Spots of the current video. Arrays keep their instance until the spots change.</summary>
-public sealed record SpotsModel(long[] Spots, string[] Names, int Page, bool DeleteMode, int ThumbsVersion)
+/// <summary>
+/// Spots of the current video. Arrays keep their instance until the spots change. <paramref name="Selected"/>:
+/// the spot last jumped to from this window (-1 = none), which "Delete" removes.
+/// </summary>
+public sealed record SpotsModel(long[] Spots, string[] Names, int Page, int Selected, int ThumbsVersion)
 {
     public const int PerPage = 5;
-    public static SpotsModel Empty => new([], [], 0, false, 0);
+    public static SpotsModel Empty => new([], [], 0, -1, 0);
     public int PageCount => Math.Max(1, (Spots.Length + PerPage - 1) / PerPage);
 }
 
@@ -81,6 +84,7 @@ public sealed record SpotsModel(long[] Spots, string[] Names, int Page, bool Del
 /// </summary>
 /// <param name="PendingStartMs">Start of the part being marked (negative = none).</param>
 /// <param name="Stale">The cuts were marked on another version of the file (its duration changed).</param>
+/// <param name="Selected">The cut last jumped to from the cuts window (-1 = none), which "Delete" removes.</param>
 public sealed record EditModel(
     bool On,
     CutRange[] Cuts,
@@ -89,13 +93,13 @@ public sealed record EditModel(
     float PendingFraction,
     bool Skip,
     int Page,
-    bool DeleteMode,
+    int Selected,
     long DurationMs,
     bool Stale,
     int ThumbsVersion)
 {
     public const int PerPage = 5;
-    public static EditModel Off => new(false, [], [], -1, -1, true, 0, false, 0, false, 0);
+    public static EditModel Off => new(false, [], [], -1, -1, true, 0, -1, 0, false, 0);
     public bool Pending => PendingStartMs >= 0;
     public long RemovedMs => CutList.RemovedMs(Cuts);
     public int PageCount => Math.Max(1, (Cuts.Length + PerPage - 1) / PerPage);
@@ -118,18 +122,32 @@ public sealed record LibraryModel(
     RepeatMode Repeat,
     bool Loading,
     int ThumbsVersion,
-    bool Subfolders = false)
+    bool Subfolders = false,
+    int FolderPage = 0,
+    string Summary = "")
 {
     public const int PerPage = 8;
-    public static string[] FilterLabels => [T("All"), "180°", "360°", T("Flat"), T("Unwatched"), T("With bookmarks")];
-    public static string[] SortLabels => [T("name"), T("progress"), T("size")];
+    public const int FoldersPerPage = 5;
+    public const int FilterWithCuts = 6;
+    public static string[] FilterLabels => [T("All"), "180°", "360°", T("Flat"), T("Unwatched"), "🔖 " + T("Marked"), "✂ " + T("Cuts")];
+    public static string[] SortLabels => [T("name"), T("recent"), T("date"), T("progress"), T("size")];
     public static LibraryModel Empty => new([], 0, 0, 0, 0, 1, 0, [], null, false, RepeatMode.All, false, 0);
+    public int FolderPageCount => Math.Max(1, (Folders.Length + FoldersPerPage - 1) / FoldersPerPage);
 }
 
-public sealed record TracksModel(string[] Audio, int SelectedAudio, string[] Subtitles, int SelectedSubtitle)
+public sealed record TracksModel(string[] Audio, int SelectedAudio, string[] Subtitles, int SelectedSubtitle, int Page = 0)
 {
+    /// <summary>Tracks of each kind shown at a time.</summary>
+    public const int PerPage = 5;
     public static TracksModel Empty => new([], -1, [], -1);
+    public int PageCount => Math.Max(1, (Math.Max(Audio.Length, Subtitles.Length) + PerPage - 1) / PerPage);
 }
+
+/// <summary>
+/// "Are you sure?" inside the headset, for actions that cannot be undone: <paramref name="Action"/> with
+/// <paramref name="Arg"/> runs when the user says yes.
+/// </summary>
+public sealed record ConfirmModel(string Title, string Detail, string YesText, MenuAction Action, int Arg = 0, bool Danger = true);
 
 /// <summary>Everything the windows are built from.</summary>
 public sealed record UiState(
@@ -149,16 +167,14 @@ public sealed record UiState(
     int CalibrationStep,
     EditModel? Edit = null,
     DeleteModel? Delete = null,
-    MoveModel? Move = null)
+    MoveModel? Move = null,
+    ConfirmModel? Confirm = null,
+    int ProfilePage = 0)
 {
+    public const int ProfilesPerPage = 4;
     public EditModel EditOrOff => Edit ?? EditModel.Off;
 }
 
-/// <summary>
-/// The confirmation to delete the playing video. <paramref name="Trash"/>: it can go to the phone's trash;
-/// <paramref name="TrashAsks"/>: Android then asks on the phone's screen (outside the headset), unless the app
-/// may manage media (<paramref name="CanAllow"/>: that permission can be given in the phone's settings).
-/// </summary>
 /// <summary>
 /// Where the playing video can be moved: the folders of the chosen folder ("" = the chosen folder itself,
 /// shown as <paramref name="RootName"/>), without the one it is in.
@@ -169,4 +185,9 @@ public sealed record MoveModel(string Name, string RootName, IReadOnlyList<strin
     public int PageCount => Math.Max(1, (Folders.Count + PerPage - 1) / PerPage);
 }
 
+/// <summary>
+/// The confirmation to delete the playing video. <paramref name="Trash"/>: it can go to the phone's trash;
+/// <paramref name="TrashAsks"/>: Android then asks on the phone's screen (outside the headset), unless the app
+/// may manage media (<paramref name="CanAllow"/>: that permission can be given in the phone's settings).
+/// </summary>
 public sealed record DeleteModel(string Name, bool Trash, bool TrashAsks, bool CanAllow);

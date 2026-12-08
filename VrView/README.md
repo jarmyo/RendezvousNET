@@ -21,7 +21,7 @@ Tiene un botón opcional para invitar una cerveza con Google Play. El material p
 | Función | Detalle |
 |---|---|
 | Lista por carpeta | Eliges una carpeta con el selector del sistema (no hace falta ningún permiso de almacenamiento) y se listan sus vídeos en orden natural (`clip2` va antes que `clip10`). Incluye las subcarpetas (se puede apagar en la lista o en la Biblioteca). Al terminar un vídeo empieza el siguiente. |
-| Biblioteca en el visor | Ventana **Biblioteca**: carpetas usadas, miniaturas (se guardan en caché), formato, duración, avance y marcas de cada vídeo. Filtros (180°, 360°, plano, sin ver, con marcas), orden (nombre, avance, tamaño), «▶ Continuar», aleatorio y repetir. No hace falta quitarse el visor para cambiar de vídeo o de carpeta. |
+| Biblioteca en el visor | Ventana **Biblioteca**: carpetas usadas, miniaturas (se guardan en caché), formato, duración, avance y marcas de cada vídeo. Filtros (180°, 360°, plano, sin ver, con marcas, con cortes, este último con el total que falta quitar en VrCut), orden (nombre, recientes, fecha, avance, tamaño), «▶ Continuar», aleatorio y repetir. Un video visto hasta el final queda «✓ visto» y ya no cuenta como «sin ver». No hace falta quitarse el visor para cambiar de vídeo o de carpeta. La **lista del teléfono** tiene los mismos filtros y órdenes, miniaturas, carpetas recientes, «📁 Mover» al mantener pulsado y «▶ Continuar» arriba del todo. |
 | Aleatorio y repetición | Aleatorio sí/no. Repetir: no / todo / uno. «Anterior» vuelve por el orden real de reproducción, también en aleatorio. |
 | Formatos | Plano, 180°, 360°, ojo de pez, **cubemap EAC** (YouTube) y cubemap 3×2, y la **malla incrustada** de las cámaras VR180. Mono, lado a lado (SBS/LR), arriba-abajo (TB/OU) y ojos invertidos. |
 | Editor de formato | Ventana **Formato** con todo a la vista: proyección, ojos, cobertura horizontal y vertical, ángulo y tipo de lente, centro y tamaño del círculo (ojo de pez). Cada valor muestra si es **estándar o cambiado** (tocar el valor lo regresa al estándar); lo que no aplica se ve apagado con la razón. Vista del **archivo original** con guías. |
@@ -35,12 +35,12 @@ Tiene un botón opcional para invitar una cerveza con Google Play. El material p
 | Videos web | Los reproduce cuando se los manda **VrBrowser**, la app de navegador (ver más abajo). |
 | Vista previa en la barra | Al mirar la barra de progreso aparece una miniatura del momento al que saltarías. |
 | Audio y subtítulos | Elegir pista de audio y subtítulos (los del video o un `.srt` con el mismo nombre al lado del video). Tamaño ajustable. |
-| Información | Archivo, tamaño, resolución, fps, códec y bits, velocidad, **decodificador por hardware o software**, cuadros mostrados por segundo, metadatos VR, formato y su origen, horizonte, marcas, dónde se guarda y estado del sensor. |
+| Video (antes «Info») | Mover a otra carpeta, olvidar sus datos y borrarlo, más: archivo, tamaño, resolución, fps, códec y bits, velocidad, **decodificador por hardware o software**, cuadros mostrados por segundo, metadatos VR, formato y su origen, horizonte, marcas, dónde se guarda y estado del sensor. |
 | Visor | Pantalla partida, zoom, separación de lentes, distorsión (no / suave / fuerte / **perfil del visor por código QR**). **Asistente de calibración** en 3 pasos: lentes (cruces lejanas), menú (cruces cercanas) y distorsión (cuadrícula). |
-| Controles | Tamaño, opacidad, separación del menú, clic con la mirada y su tiempo, botones ◀ ▶ a los lados (**fijos en la escena** o **siguiendo la cabeza**) y mirar abajo para abrir el menú. |
+| Controles | Tamaño, opacidad, separación del menú, clic con la mirada y su tiempo, botones ◀ ▶ a los lados (**fijos en la escena** o **siguiendo la cabeza**) y **mirar abajo para abrir el menú** (se puede apagar para ver acostado). El tamaño por defecto es **grande**. |
 | Calidad | Alta (4 muestras por píxel y antialiasing 4×) o normal; malla normal o densa; mostrar fps. |
 | Recordar | Última carpeta, último vídeo, posición, formato, horizonte y marcas de cada vídeo, en **`vrview.json` dentro de la carpeta** (sobrevive a reinstalar la app). |
-| Sin visor | Vista «pantalla»: arrastra para mirar alrededor y pellizca para zoom. Las mismas ventanas aparecen en la pantalla táctil, con deslizadores que se arrastran con el dedo. |
+| Sin visor | Vista «pantalla»: arrastra para mirar alrededor y pellizca para zoom (el zoom de la pantalla es aparte: no cambia el campo de visión del visor). Las mismas ventanas aparecen en la pantalla táctil, con deslizadores que se arrastran con el dedo. |
 | Abrir con… | Aparece en «Abrir con» de galerías y gestores de archivos. |
 
 ### Etiquetas reconocidas en el nombre del archivo
@@ -80,8 +80,18 @@ el resto como plano.
 - La barra del reproductor se oculta sola si dejas de mirarla; las demás ventanas no (para que
   puedas mirar el video mientras ajustas). Todas tienen **✕**.
 
-**Ventanas**: Reproductor (barra), Formato, Marcas, Cortes (modo edición), Horizonte, Audio y
-subtítulos, Información, Biblioteca, Ajustes (pestañas Visor, Controles, Seguimiento, Calidad, Datos)
+**Barra del reproductor**: arriba |◀ Anterior, ±10 s, ▶/II, Siguiente ▶|, ◀ Marca, ＋ Marca y Marca ▶;
+abajo 🔖 Marcas, 🎞 Formato, 📚 Biblioteca, **⟲ Recentrar**, volumen, ✂ Editar y **⋯ Más** (Horizonte,
+Audio y subtítulos, 📄 Video, Ajustes, vista VR/pantalla y ← Lista). La barra táctil tiene el mismo
+orden y los mismos nombres.
+
+**Mantener pulsado** el botón del visor (o un dedo en la pantalla) recentra al instante.
+
+**Botones rojos** (borrar, olvidar datos): con la mirada hay que sostenerla el doble de tiempo, y
+borrar un perfil, olvidar datos o volver a la lista piden confirmación dentro del visor.
+
+**Ventanas**: Reproductor (barra), Más, Formato, Marcas, Cortes (modo edición), Horizonte, Audio y
+subtítulos, Video, Biblioteca, Ajustes (pestañas Visor, Controles, Seguimiento, Calidad, Datos)
 y el Asistente de calibración.
 
 ### Mando Bluetooth, teclado, mandos de visor y botones multimedia
@@ -110,8 +120,8 @@ van al corte anterior / siguiente, ← / → mueven ±1 s y L1 / R1 ±10 s.
 ### Fuera del visor (pantalla táctil)
 
 - El botón **☰** muestra u oculta los controles táctiles (en vista «pantalla» basta tocar el vídeo).
-- Arriba: lista, vista, **✂ Editar**, Formato, Marcas (o Cortes en edición), Horizonte, Audio y subt.,
-  Info, Biblioteca, Ajustes, «✎ Nombrar marca» y ocultar. Abajo: barra de progreso con las marcas (o
+- Arriba: ← Lista, 🔖 Marcas (o ✂ Cortes en edición), 🎞 Formato, 📚 Biblioteca, «✎ Nombrar marca»,
+  **✂ Editar**, Horizonte, Audio y subt., 📄 Video, Ajustes, vista y ocultar. Abajo: barra de progreso con las marcas (o
   los cortes) y los botones de reproducción.
 - Las ventanas son las mismas que en el visor; los deslizadores se arrastran con el dedo. En
   Ajustes → Datos, tocar «Usar en carpeta» también permite **renombrar** el perfil.
@@ -129,7 +139,8 @@ Cortar un video sin perder calidad es demasiado trabajo para el teléfono, así 
 2. Ve al inicio de la parte que sobra y pulsa **✂ Inicio de corte**; ve al final (◀ 1 s / 1 s ▶ para
    afinar) y pulsa **✂ Fin del corte**. Lo que se va a quitar se ve en verde mientras lo marcas.
    En la ventana **Cortes** también están **✂ Principio → aquí** (quitar la intro), **✂ Aquí → final**,
-   las miniaturas de cada corte (mirar una salta a su inicio) y «Borrar: sí» para quitar uno.
+   las miniaturas de cada corte (mirar una salta a su inicio y la selecciona) y «🗑 Borrar corte»,
+   que quita el seleccionado. Mirar miniaturas nunca borra nada (igual en Marcas).
 3. **Saltar cortes: sí** (por defecto) salta las partes marcadas al reproducir, también en modo
    visión: así ves cómo quedará el video antes de cortarlo. Saltar a mano dentro de un corte sí lo
    muestra.
@@ -229,8 +240,8 @@ Ventana **Horizonte** (o el interruptor «Horizonte de este video» del editor):
 
 ## Borrar un video
 
-En la lista, mantén pulsado un video → «🗑 Borrar video». En el visor: ventana **Info** → «🗑 Borrar
-video». Si Android tiene el video en su biblioteca de medios (la memoria del teléfono o la tarjeta),
+En la lista, mantén pulsado un video → «🗑 Borrar video» (ahí también está «📁 Mover»). En el visor:
+**⋯ Más → 📄 Video** → «🗑 Borrar video». Si Android tiene el video en su biblioteca de medios (la memoria del teléfono o la tarjeta),
 va a la **papelera** del sistema, donde se puede recuperar 30 días, y Android pide confirmación. En
 otras ubicaciones (nubes, Android 10 o anterior) no hay papelera: la app avisa y pide confirmar antes
 de borrarlo para siempre.

@@ -67,11 +67,11 @@ public class LocTests
     [Fact]
     public void Unknown_texts_and_languages_stay_in_english()
     {
-        Assert.Equal("Library", Loc.Translate("Library", "pt"));
+        Assert.Equal("📚 Library", Loc.Translate("📚 Library", "pt"));
         Assert.Equal("Not in the table", Loc.Translate("Not in the table", "es"));
-        Assert.Equal("Biblioteca", Loc.Translate("Library", "es"));
-        Assert.Equal("Bibliothèque", Loc.Translate("Library", "fr"));
-        Assert.Equal("Mediathek", Loc.Translate("Library", "de"));
+        Assert.Equal("📚 Biblioteca", Loc.Translate("📚 Library", "es"));
+        Assert.Equal("📚 Bibliothèque", Loc.Translate("📚 Library", "fr"));
+        Assert.Equal("📚 Mediathek", Loc.Translate("📚 Library", "de"));
     }
 
     [Fact]

@@ -13,7 +13,7 @@ public class WindowsTests
         new PlayerStatus("clip.mp4", 60_000, 600_000, true, 50, 2, 24, "180° SBS (este video)", "Sensor: anti-deriva ✓", 30),
         [0.1f, 0.5f],
         Editor(f ?? new VideoFormat(Projection.Fisheye, StereoMode.SideBySide)),
-        new SpotsModel([1000, 5000, 9000, 20_000, 40_000, 80_000], ["", "Muelle", "", "", "", ""], 0, false, 0),
+        new SpotsModel([1000, 5000, 9000, 20_000, 40_000, 80_000], ["", "Muelle", "", "", "", ""], 0, -1, 0),
         new ViewSettings(ViewerName: "Cardboard v2"),
         new TrackingStatus(TrackingMode.AntiDrift, true, true, 0.4f, true, 0.2f, false, 0),
         ["Archivo", "clip.mp4", "Video", "3840×1920 · 30 fps"],
@@ -28,7 +28,8 @@ public class WindowsTests
         2,
         null,
         w == WindowKind.Delete ? new DeleteModel("clip.mp4", Trash: true, TrashAsks: true, CanAllow: true) : null,
-        w == WindowKind.Move ? new MoveModel("clip.mp4", "MyVids", ["", "3d", "porn2d", "3d/old"]) : null);
+        w == WindowKind.Move ? new MoveModel("clip.mp4", "MyVids", ["", "3d", "porn2d", "3d/old"]) : null,
+        w == WindowKind.Confirm ? new ConfirmModel("¿Volver a la lista?", "La lista está en la pantalla del teléfono.", "← Lista", MenuAction.Exit) : null);
 
     [Theory]
     [InlineData(false, false, false)]
@@ -347,7 +348,7 @@ public class EditModeWindowsTests
         new PlayerStatus("clip.mp4", 60_000, 600_000, true, 50, 2, 24, "180° SBS (este video)", "Sensor: anti-deriva ✓", 30),
         [0.1f, 0.5f],
         null,
-        new SpotsModel([1000, 5000], ["", ""], 0, false, 0),
+        new SpotsModel([1000, 5000], ["", ""], 0, -1, 0),
         new ViewSettings(),
         new TrackingStatus(TrackingMode.AntiDrift, true, true, 0.4f, true, 0.2f, false, 0),
         [], LibraryModel.Empty, TracksModel.Empty, [], "", 1, edit);

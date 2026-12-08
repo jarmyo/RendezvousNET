@@ -30,7 +30,11 @@ public partial class PlayerActivity
     private float[] _spotTicks = [];
     private long _spotTicksDuration;
     private int _spotPage;
-    private bool _spotDeleteMode;
+    private int _spotSelected = -1;
+
+    // "Are you sure?" window, and the pages of the lists that do not fit at once.
+    private ConfirmModel? _confirm;
+    private int _profilePage, _tracksPage;
 
     // Tracks
     private (int Index, string Label)[] _audioTracks = [], _subtitleTracks = [];
@@ -122,7 +126,18 @@ public partial class PlayerActivity
                 _renderer.TouchPitch = 0;
                 _renderer.RequestRecenter();
                 break;
-            case MenuAction.Exit: Finish(); return;
+            case MenuAction.Exit:
+                // In the headset the list is out of sight: ask first. A touch is deliberate.
+                if (source == Source.Touch) { Finish(); return; }
+                Ask(new ConfirmModel(T("Back to the list?"), T("The video list is on the phone's screen: you will have to take off the headset."),
+                    T("← List"), MenuAction.Exit, Danger: false), source);
+                return;
+            case MenuAction.ConfirmYes:
+                if (_confirm is not { } confirm) { CloseWindow(all: false); return; }
+                _confirm = null;
+                CloseWindow(all: false);
+                RunConfirmed(confirm.Action, confirm.Arg);
+                return;
 
             // Windows
             case MenuAction.Open: OpenWindow((WindowKind)arg, source); return;
@@ -166,7 +181,7 @@ public partial class PlayerActivity
             case MenuAction.SpotNext: JumpToSpot(SpotList.Next(_state.Spots, Position), T("No bookmarks after this point")); break;
             case MenuAction.SpotPagePrev: _spotPage = Math.Max(0, _spotPage - 1); break;
             case MenuAction.SpotPageNext: _spotPage = Math.Min(SpotsModel().PageCount - 1, _spotPage + 1); break;
-            case MenuAction.SpotDeleteMode: _spotDeleteMode = !_spotDeleteMode; break;
+            case MenuAction.SpotDelete: DeleteSelectedSpot(); break;
             case MenuAction.SpotSlot: UseSpot(_spotPage * Core.SpotsModel.PerPage + arg); break;
 
             // Format editor
@@ -204,8 +219,10 @@ public partial class PlayerActivity
                 _settings.ControlsSize = arg;
                 ApplyOverlaySize();
                 break;
-            case MenuAction.EdgeButtons: _settings.EdgeButtonsOn = !_settings.EdgeButtonsOn; break;
-            case MenuAction.EdgeFollowHead: _settings.EdgeFollowHead = arg == 1; break;
+            case MenuAction.EdgeButtons:
+                _settings.EdgeButtonsOn = arg != 0;
+                if (arg != 0) _settings.EdgeFollowHead = arg == 2;
+                break;
             case MenuAction.LookDownMenu: _settings.LookDownMenu = !_settings.LookDownMenu; break;
             case MenuAction.TrackingMode:
                 _settings.Tracking = (TrackingMode)arg;
@@ -224,12 +241,20 @@ public partial class PlayerActivity
                 if (_settings.LensLevel == 3) _settings.LensLevel = 0;
                 break;
             case MenuAction.ProfileUse: UseProfile(arg, source); break;
-            case MenuAction.ProfileDelete: DeleteProfile(arg); break;
-            case MenuAction.ClearVideo: ClearVideoData(); break;
+            case MenuAction.ProfileDelete:
+                if (arg >= 0 && arg < ProfileNames().Length)
+                    Ask(new ConfirmModel(F("Delete the profile “{0}”?", ProfileNames()[arg]),
+                        T("Folders and videos that use it keep its format."), T("Delete"), MenuAction.ProfileDelete, arg), source);
+                return;
+            case MenuAction.ProfilePage: _profilePage = arg; break;
+            case MenuAction.ClearVideo:
+                Ask(new ConfirmModel(T("Forget this video's data?"),
+                    T("Its position, bookmarks, cuts, format and horizon are deleted (the video itself stays)."), T("Forget"), MenuAction.ClearVideo), source);
+                return;
             case MenuAction.ClearFolder:
-                if (_stateItem is { } folderItem) _store.SetFolder(folderItem, null);
-                RefreshFormat();
-                break;
+                Ask(new ConfirmModel(T("Forget the folder's format?"),
+                    T("Its videos go back to the format worked out from their names and files."), T("Forget"), MenuAction.ClearFolder), source);
+                return;
             case MenuAction.CalibrationStep:
                 if (arg > 3) { CloseWindow(all: false); return; }
                 _calibrationStep = Math.Clamp(arg, 1, 3);
@@ -245,8 +270,9 @@ public partial class PlayerActivity
                 if (_library is { } lf) { lf.Filter = arg; lf.Page = 0; RebuildLibraryView(); }
                 break;
             case MenuAction.LibrarySort:
-                if (_library is { } ls) { ls.Sort = (ls.Sort + 1) % LibraryModel.SortLabels.Length; RebuildLibraryView(); }
+                if (_library is { } ls) { ls.Sort = Math.Clamp(arg, 0, LibraryModel.SortLabels.Length - 1); ls.Page = 0; RebuildLibraryView(); }
                 break;
+            case MenuAction.LibraryFolderPage: if (_library is { } lfp) lfp.FolderPage = arg; break;
             case MenuAction.LibraryPagePrev: if (_library is { } lp) lp.Page = Math.Max(0, lp.Page - 1); break;
             case MenuAction.LibraryPageNext: if (_library is { } ln) ln.Page++; break;
             case MenuAction.LibraryItem: PlayFromLibrary(arg); return;
@@ -255,6 +281,7 @@ public partial class PlayerActivity
             // Tracks
             case MenuAction.AudioTrack: SelectAudio(arg); break;
             case MenuAction.SubtitleTrack: SelectSubtitle(arg); break;
+            case MenuAction.TracksPage: _tracksPage = arg; break;
 
             // Edit mode and cuts
             default: HandleEditAction(action, arg); break;
@@ -282,70 +309,73 @@ public partial class PlayerActivity
             Notify(T("Point the phone at what should be in front and hold still"), longer: true);
     }
 
+    /// <summary>Opens the "Are you sure?" window; the action runs only after "yes".</summary>
+    private void Ask(ConfirmModel confirm, Source source)
+    {
+        _confirm = confirm;
+        OpenWindow(WindowKind.Confirm, source);
+    }
+
+    private void RunConfirmed(MenuAction action, int arg)
+    {
+        switch (action)
+        {
+            case MenuAction.Exit: Finish(); return;
+            case MenuAction.ProfileDelete: DeleteProfile(arg); break;
+            case MenuAction.ClearVideo: ClearVideoData(); break;
+            case MenuAction.ClearFolder:
+                if (_stateItem is { } folderItem) _store.SetFolder(folderItem, null);
+                RefreshFormat();
+                Notify(T("Folder format forgotten"));
+                break;
+        }
+        PushConfig();
+        RefreshUi();
+    }
+
     private DeleteModel? _deleteModel;
     private MoveModel? _moveModel;
-    private List<(string Path, string Id)> _moveFolders = [];
-    private string? _moveSourceId;
+    private VideoMover.Options? _moveOptions;
 
     /// <summary>Lists, in a window of the viewer, the folders the playing video can be moved to.</summary>
     private void AskMoveCurrentVideo(Source source)
     {
-        if (Current is not { } item || MediaUtil.TreeOf(item.Location) is not { } tree)
+        if (Current is not { } item || VideoMover.For(ContentResolver!, item) is not { } options)
         {
             Notify(T("Only videos of a chosen folder can be moved"));
             return;
         }
-        var treeUri = Uri.Parse(tree)!;
-        string here = FolderSettings.FolderOf(item.Name);
-        var all = FolderScanner.Folders(ContentResolver!, treeUri);
-        _moveSourceId = all.FirstOrDefault(f => f.Path == here).Id;
-        _moveFolders = all.Where(f => f.Path != here).ToList();
-        _moveModel = new MoveModel(System.IO.Path.GetFileName(item.Name), FolderScanner.FolderName(ContentResolver!, treeUri),
-            _moveFolders.Select(f => f.Path).ToList());
+        _moveOptions = options;
+        _moveModel = new MoveModel(System.IO.Path.GetFileName(item.Name), options.RootName, options.Folders.Select(f => f.Path).ToList());
         OpenWindow(WindowKind.Move, source);
     }
 
-    /// <summary>
-    /// Moves the playing video to another folder of the chosen one (a rename on the phone, nothing is
-    /// copied), takes its data in vrview.json along, and goes on playing it from where it was.
-    /// </summary>
+    /// <summary>Moves the playing video to another folder of the chosen one, and goes on playing it from where it was.</summary>
     private void MoveCurrentVideo(int index)
     {
-        if (Current is not { } item || index < 0 || index >= _moveFolders.Count || _moveSourceId is null ||
-            MediaUtil.TreeOf(item.Location) is not { } tree) return;
-        var (folder, folderId) = _moveFolders[index];
-        var treeUri = Uri.Parse(tree)!;
-        string name = System.IO.Path.GetFileName(item.Name);
-        string label = folder.Length == 0 ? _moveModel?.RootName ?? "" : folder;
-        if (FolderScanner.HasChild(ContentResolver!, treeUri, folderId, name))
-        {
-            Notify(F("There is already a video with that name in {0}", label), longer: true);
-            return;
-        }
+        if (Current is not { } item || _moveOptions is not { } options || index < 0 || index >= options.Folders.Count) return;
+        string label = VideoMover.Label(options, options.Folders[index].Path);
         SaveCurrentPosition();
         ReleasePlayer(); // the position is saved; nothing more is written under the old name
         try
         {
-            var moved = DocumentsContract.MoveDocument(ContentResolver!, Uri.Parse(item.Location)!,
-                DocumentsContract.BuildDocumentUriUsingTree(treeUri, _moveSourceId)!,
-                DocumentsContract.BuildDocumentUriUsingTree(treeUri, folderId)!) ?? throw new Java.IO.IOException(name);
-            string newName = FolderSettings.JoinPath(folder, name);
-            _store.MoveVideo(item, newName);
-            var newItem = item with { Location = moved.ToString()!, Name = newName };
-            if (_settings.LastVideoUri == item.Location) _settings.LastVideoUri = newItem.Location;
+            var newItem = VideoMover.Move(ContentResolver!, _store, _settings, item, options, index);
             if (_library is { } lib)
                 lib.Items = lib.Items.Select(i => i.Location == item.Location ? newItem : i).ToList();
             var items = _playlist.Items.Select(i => i.Location == item.Location ? newItem : i).ToList();
             _playlist = new Playlist(items, Math.Max(0, _playlist.CurrentIndex), _settings.Shuffle, _settings.Repeat);
-            VideoTrash.Changed();
             Notify(F("Moved to {0}", label));
+        }
+        catch (InvalidOperationException ex)
+        {
+            Notify(ex.Message, longer: true);
         }
         catch (Java.Lang.Exception ex)
         {
             Notify(F("Could not move the video: {0}", ex.Message), longer: true);
         }
         CloseWindow(all: true);
-        _stateItem = null; // the old name is gone: OpenCurrent must not save under it
+        _stateItem = null; // the old name may be gone: OpenCurrent must not save under it
         OpenCurrent();
     }
 
@@ -503,7 +533,7 @@ public partial class PlayerActivity
         switch (p)
         {
             case Param.Ipd: _settings.IpdShift = value / 100f; break;
-            case Param.Zoom: _settings.Fov = value; break;
+            case Param.Zoom: _settings.ActiveFov = value; break;
             case Param.MenuShift: _settings.MenuShift = value / 100f; break;
             case Param.Opacity:
                 _settings.ControlsOpacity = value / 100f;
@@ -518,7 +548,7 @@ public partial class PlayerActivity
     private float GetSetting(Param p) => p switch
     {
         Param.Ipd => _settings.IpdShift * 100f,
-        Param.Zoom => _settings.Fov,
+        Param.Zoom => _settings.ActiveFov,
         Param.MenuShift => _settings.MenuShift * 100f,
         Param.Opacity => _settings.ControlsOpacity * 100f,
         Param.DwellTime => _settings.DwellSeconds,
@@ -620,24 +650,29 @@ public partial class PlayerActivity
         else Notify(_state.Spots.Count == 0 ? T("No bookmarks yet") : noneMessage);
     }
 
-    /// <summary>A spot thumbnail was chosen: jump to it, or delete it in delete mode.</summary>
+    /// <summary>
+    /// A spot thumbnail was chosen: jump to it and select it (the window stays open, so it can be deleted).
+    /// Looking at thumbnails never deletes anything.
+    /// </summary>
     private void UseSpot(int index)
     {
         if (index < 0 || index >= _state.Spots.Count) return;
+        _spotSelected = index;
+        SeekTo(_state.Spots[index]);
+    }
+
+    private void DeleteSelectedSpot()
+    {
+        int index = _spotSelected;
+        if (index < 0 || index >= _state.Spots.Count) return;
         long ms = _state.Spots[index];
-        if (_spotDeleteMode)
-        {
-            _state.Spots.RemoveAt(index);
-            _state.SpotNames.Remove(ms);
-            SaveVideoState();
-            SpotsChanged();
-            _spotPage = Math.Min(_spotPage, SpotsModel().PageCount - 1);
-            if (_state.Spots.Count == 0) _spotDeleteMode = false;
-            Notify(F("Bookmark deleted ({0})", MediaUtil.FormatTime(ms)));
-            return;
-        }
-        SeekTo(ms);
-        CloseWindow(all: true);
+        _state.Spots.RemoveAt(index);
+        _state.SpotNames.Remove(ms);
+        _spotSelected = -1;
+        SaveVideoState();
+        SpotsChanged();
+        _spotPage = Math.Min(_spotPage, SpotsModel().PageCount - 1);
+        Notify(F("Bookmark deleted ({0})", MediaUtil.FormatTime(ms)));
     }
 
     /// <summary>Touch only: names the spot at the current position (creating it if needed).</summary>
@@ -669,6 +704,8 @@ public partial class PlayerActivity
     /// <summary>Refreshes the spot snapshots and asks for any missing thumbnails.</summary>
     private void SpotsChanged()
     {
+        if (_spotSelected >= 0 && (_spotSelected >= _state.Spots.Count ||
+            _spots.Length <= _spotSelected || _state.Spots[_spotSelected] != _spots[_spotSelected])) _spotSelected = -1;
         _spots = _state.Spots.ToArray();
         _spotNames = _spots.Select(s => _state.SpotNames.GetValueOrDefault(s, "")).ToArray();
         _spotTicksDuration = -1;
@@ -683,7 +720,7 @@ public partial class PlayerActivity
         }
     }
 
-    private SpotsModel SpotsModel() => new(_spots, _spotNames, _spotPage, _spotDeleteMode, _frames.Version);
+    private SpotsModel SpotsModel() => new(_spots, _spotNames, _spotPage, _spotSelected, _frames.Version);
 
     // ---- Pictures ----
 
@@ -815,8 +852,9 @@ public partial class PlayerActivity
         public List<MediaItem> Items = [];
         public List<MediaItem> View = [];
         public bool Loading;
-        public int Filter, Sort, Page;
+        public int Filter, Sort, Page, FolderPage;
         public CancellationTokenSource? Scan;
+        public string Summary = "";
     }
 
     private LibraryState? _library;
@@ -832,6 +870,7 @@ public partial class PlayerActivity
         lib.Names = lib.Trees.Select(t => FolderScanner.FolderName(ContentResolver!, Uri.Parse(t)!)).ToArray();
         // Start with the playing list itself.
         lib.Folder = currentTree is not null ? lib.Trees.IndexOf(currentTree) : -1;
+        lib.FolderPage = Math.Max(0, lib.Folder) / LibraryModel.FoldersPerPage;
         lib.Items = _playlist.Items.ToList();
         RebuildLibraryView();
     }
@@ -869,29 +908,13 @@ public partial class PlayerActivity
         });
     }
 
-    private VideoFormat LibraryFormat(MediaItem item, VideoState st) =>
-        FormatResolver.Resolve(new FormatInputs(st.FormatOverride, st.Profile, _store.GetFolder(item), _store.Profiles(item),
-            item.Name, 0, 0, null)).Format;
+    private VideoFormat LibraryFormat(MediaItem item, VideoState st) => LibraryQuery.FormatOf(_store, item, st);
 
     private void RebuildLibraryView()
     {
         if (_library is not { } lib) return;
-        var rows = lib.Items.Select(i => (Item: i, State: _store.Get(i))).ToList();
-        rows = rows.Where(r => lib.Filter switch
-        {
-            1 => LibraryFormat(r.Item, r.State).Projection is Projection.Dome180 or Projection.Fisheye or Projection.Mesh,
-            2 => LibraryFormat(r.Item, r.State).Projection is Projection.Sphere360 or Projection.Eac or Projection.Cubemap,
-            3 => LibraryFormat(r.Item, r.State).Projection == Projection.Flat,
-            4 => r.State.PositionMs == 0 && r.State.Spots.Count == 0,
-            5 => r.State.Spots.Count > 0,
-            _ => true,
-        }).ToList();
-        rows = lib.Sort switch
-        {
-            1 => rows.OrderByDescending(r => Progress(r.Item, r.State)).ToList(),
-            2 => rows.OrderByDescending(r => r.Item.SizeBytes).ToList(),
-            _ => rows.OrderBy(r => r.Item.Name, NaturalStringComparer.Instance).ToList(),
-        };
+        var rows = LibraryQuery.Apply(lib.Items, lib.Filter, lib.Sort, _store, Progress);
+        lib.Summary = LibraryQuery.Summary(lib.Filter, rows);
         lib.View = rows.Select(r => r.Item).ToList();
         int pages = Math.Max(1, (lib.View.Count + LibraryModel.PerPage - 1) / LibraryModel.PerPage);
         lib.Page = Math.Clamp(lib.Page, 0, pages - 1);
@@ -917,7 +940,8 @@ public partial class PlayerActivity
             var parts = new List<string>();
             if (d > 0) parts.Add(MediaUtil.FormatTime(d));
             if (st.Spots.Count > 0) parts.Add(BookmarkCount(st.Spots.Count));
-            else if (st.PositionMs == 0) parts.Add(T("new"));
+            if (st.IsNew) parts.Add(T("new"));
+            else if (st.Watched && st.PositionMs == 0) parts.Add(T("✓ watched"));
             if (st.Cuts.Count > 0) parts.Add("✂ " + st.Cuts.Count);
             if (item.IsRemote) parts.Add("web");
             string name = item.Name[(item.Name.LastIndexOf('/') + 1)..];
@@ -926,7 +950,7 @@ public partial class PlayerActivity
         }).ToArray();
         return new LibraryModel(lib.Names, Math.Max(0, lib.Folder), lib.Filter, lib.Sort, lib.Page, pages, lib.View.Count,
             entries, _settings.LastVideoName, _playlist.Shuffle, _playlist.Repeat, lib.Loading, _libThumbs.Version,
-            _settings.IncludeSubfolders);
+            _settings.IncludeSubfolders, lib.FolderPage, lib.Summary);
     }
 
     private void PlayFromLibrary(int slot)
@@ -1051,7 +1075,7 @@ public partial class PlayerActivity
         // Rounded to whole seconds so the window is only repainted when the text changes.
         var player = new PlayerStatus(Current?.Name ?? "", Position / 1000 * 1000, duration, IsPlaying, vol,
             Math.Max(0, _playlist.Order.ToList().IndexOf(_playlist.CurrentIndex)), _playlist.Count,
-            $"{CurrentFormat.Label} ({_choice.Note})", Windows.SensorChip(tracking), MathF.Round(_renderer.VideoFps));
+            $"{CurrentFormat.Label} ({_choice.Note})", Windows.SensorProblem(tracking), MathF.Round(_renderer.VideoFps));
         UpdateOverlay(player);
         UpdateSessionState();
 
@@ -1071,10 +1095,11 @@ public partial class PlayerActivity
             top == WindowKind.Info ? BuildInfo() : [],
             top == WindowKind.Library ? BuildLibraryModel() : LibraryModel.Empty,
             new TracksModel(_audioTracks.Select(a => a.Label).ToArray(), _selectedAudio,
-                _subtitleTracks.Select(s => s.Label).ToArray(), _selectedSubtitle),
+                _subtitleTracks.Select(s => s.Label).ToArray(), _selectedSubtitle, _tracksPage),
             ProfileNames(), item is null ? "" : _store.StorageText(item), _calibrationStep, BuildEditModel(duration),
             top == WindowKind.Delete ? _deleteModel : null,
-            top == WindowKind.Move ? _moveModel : null);
+            top == WindowKind.Move ? _moveModel : null,
+            top == WindowKind.Confirm ? _confirm : null, _profilePage);
         var window = Windows.Build(state);
         if (!Windows.SameContent(window, _ui)) _ui = window;
         if (_touchWindows)

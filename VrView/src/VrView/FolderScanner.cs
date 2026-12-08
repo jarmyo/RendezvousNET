@@ -14,6 +14,7 @@ internal static class FolderScanner
         DocumentsContract.Document.ColumnDisplayName,
         DocumentsContract.Document.ColumnMimeType,
         DocumentsContract.Document.ColumnSize,
+        DocumentsContract.Document.ColumnLastModified,
     };
 
     /// <summary>Returns the videos sorted in natural order (subfolder entries are prefixed with their path).</summary>
@@ -39,6 +40,7 @@ internal static class FolderScanner
             string name = cursor.GetString(1) ?? "";
             string mime = cursor.GetString(2) ?? "";
             long size = cursor.IsNull(3) ? 0 : cursor.GetLong(3);
+            long modified = cursor.IsNull(4) ? 0 : cursor.GetLong(4);
             if (mime == DocumentsContract.Document.MimeTypeDir)
             {
                 if (recursive && depth < 8 && !name.StartsWith('.'))
@@ -47,7 +49,7 @@ internal static class FolderScanner
             }
             if (name.StartsWith('.') || !MediaUtil.IsVideo(name, mime)) continue;
             var uri = DocumentsContract.BuildDocumentUriUsingTree(treeUri, id)!;
-            result.Add(new MediaItem(uri.ToString()!, prefix + name, size));
+            result.Add(new MediaItem(uri.ToString()!, prefix + name, size, ModifiedMs: modified));
         }
     }
 

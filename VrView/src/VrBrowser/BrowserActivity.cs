@@ -168,7 +168,7 @@ public class BrowserActivity : Activity
         _videosButton = SmallButton("", (_, _) => ShowVideos());
         foreach (var b in new[] { _starButton, SmallButton(T("★ Favorites"), (_, _) => ShowFavorites()), _videosButton,
                                   SmallButton(T("🥽 In VR"), (_, _) => OpenInVr()),
-                                  SmallButton(T("✕ Close"), (_, _) => Finish()) })
+                                  SmallButton(T("Exit"), (_, _) => Finish()) })
             actions.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         root.AddView(actions);
 
