@@ -32,7 +32,7 @@ Tiene un botón opcional para invitar una cerveza con Google Play. El material p
 | Anti-deriva | La imagen ya no se recorre de lado con el tiempo: el giroscopio se corrige muy despacio con la brújula (ignorando saltos magnéticos) y se resta el error del giroscopio medido en reposo. Modos: anti-deriva, solo giroscopio, brújula. Medidor de «grados por minuto» y botón **Calibrar**. |
 | Marcas | **＋ Marca**, **◀ Marca / Marca ▶**, rayitas amarillas en la barra y ventana **Marcas** con miniaturas. Pueden tener **nombre** (botón «✎ Nombrar marca» en la pantalla táctil). |
 | Modo edición | Interruptor **✂ Editar / ✓ Terminar edición**. En edición se marcan las **partes a quitar** (en rojo en la barra) en lugar de marcas, con saltos de ±1 s y ventana **Cortes**. «Saltar cortes» permite ver cómo quedará el video. El corte real lo hace **VrCut** en la computadora, que además mueve las marcas para que sigan en la misma escena. |
-| Videos web | Los reproduce cuando se los manda **VrBrowser**, la app de navegador (ver más abajo). |
+| La web | Navegador en el teléfono y en el visor: descarga videos directo a una carpeta de la biblioteca, guarda accesos cifrados y mantiene las sesiones (ver más abajo). |
 | Vista previa en la barra | Al mirar la barra de progreso aparece una miniatura del momento al que saltarías. |
 | Audio y subtítulos | Elegir pista de audio y subtítulos (los del video o un `.srt` con el mismo nombre al lado del video). Tamaño ajustable. |
 | Video (antes «Info») | Mover a otra carpeta, olvidar sus datos y borrarlo, más: archivo, tamaño, resolución, fps, códec y bits, velocidad, **decodificador por hardware o software**, cuadros mostrados por segundo, metadatos VR, formato y su origen, horizonte, marcas, dónde se guarda y estado del sensor. |
@@ -159,12 +159,104 @@ en lugar de sobrescribirlos.
 Para que VrCut vea los cortes, el video debe estar en una **carpeta elegida** en la lista (los videos
 abiertos con «Abrir con…» guardan sus datos dentro de la app).
 
-## Videos de sitios web: VrBrowser
+## La web: navegar, descargar e iniciar sesión
 
-El navegador es una app aparte, **VrBrowser** ([`src/VrBrowser`](src/VrBrowser/README.md)): navega
-en el teléfono o con la página flotando dentro del visor, detecta los videos de las páginas y los
-manda al reproductor de VrView con las cookies del sitio. Usa la configuración del visor de VrView
-(perfil del QR, lentes, controles), así que el visor se configura una sola vez, aquí.
+VrView trae un navegador, en el teléfono (**🌐 Web** en la lista) y dentro del visor (**🌐 Web** en la
+ventana **Más** del reproductor, o **🥽 En VR** desde el navegador del teléfono). Sirve para entrar a
+sitios de videos VR, iniciar sesión y **descargar los videos directo a una carpeta de la
+biblioteca**, para verlos luego con el reproductor como cualquier otro.
+
+### Descargas a la carpeta del visor
+
+- Cuando una página ofrece un archivo (su botón **Descargar**), en el visor aparece la ventana
+  **⬇ Descargar** con el nombre y el tamaño: **⬇ Descargar**, **📁 Carpeta** (cambia entre las
+  carpetas elegidas en la lista) o **▶ Ver sin descargar** si es un video. En el teléfono se elige en
+  una lista.
+- **🎬 Videos** muestra los videos que usó la página (reprodúcelo unos segundos primero): **▶ Ver** lo
+  abre en el reproductor; **⬇ Descargar** guarda los archivos completos (MP4, WebM, MOV…). Los streams
+  HLS se pueden ver, pero no descargar.
+- Las descargas van a la **carpeta de descargas**: la que elijas con **📁 Carpeta** o, si no eliges,
+  la última carpeta abierta en la lista. En el teléfono, la primera vez se abre el selector de
+  carpetas del sistema. El archivo se escribe como `nombre.mp4.part` y se renombra al terminar, así
+  la biblioteca nunca muestra medio video; si ya existe uno con ese nombre se guarda como
+  `nombre (2).mp4`.
+- Se descargan una tras otra en segundo plano, con una notificación de progreso, también con la
+  pantalla apagada o el navegador cerrado. Si se corta la conexión, siguen desde donde iban (hasta
+  6 intentos). Si el sitio responde con una página en vez del video (enlace caducado o sesión
+  cerrada), la descarga falla con ese aviso en vez de guardar basura.
+- **⬇ Descargas** (en la barra del visor o en **⋯ Más** del teléfono) lista las descargas con su
+  avance y velocidad: **▶ Ver** abre la terminada en el reproductor, **✕ Detener** y **Quitar de la
+  lista**. Al terminar, aparece un aviso en el visor y el video ya está en la **Biblioteca**.
+- No se pueden guardar las descargas que arma la propia página (direcciones `blob:`) ni los videos
+  con DRM.
+
+### Iniciar sesión y mantenerla
+
+- Las **sesiones se guardan**: las cookies se escriben en el teléfono al cargar cada página y al
+  salir, así que al volver sigues dentro (si el sitio lo permite; marca «Recordarme» al entrar).
+- **🔑 Acceso** guarda usuario y contraseña de cada sitio, **cifrados** con una clave del almacén
+  seguro de Android que no sale del teléfono. Escribes la contraseña una vez con el teclado del
+  visor; al enviar el formulario, VrView pregunta **¿Guardar este acceso?**. La próxima vez,
+  **🔑 Acceso → 🔑 Rellenar** (o el botón **🔑 Rellenar** del teclado) completa el formulario y solo
+  pulsas el botón de entrar de la página. También: **💾 Guardar lo escrito** y 🗑 para borrar uno.
+  Al abrir un sitio con acceso guardado, un aviso lo recuerda.
+- Los favoritos (**☆ Sitio**, **★ Favoritos**) y los videos web guardados funcionan igual que antes.
+
+### Si algo falla
+
+- Si la página se cae (falta de memoria o un error del sitio), se vuelve a abrir sola en la misma
+  dirección en vez de cerrar la app.
+- Si no carga o su certificado de seguridad no es válido, aparece un aviso (no se abre una página con
+  un certificado inválido, para no exponer contraseñas).
+- Los permisos que piden las páginas (cámara, micrófono) se niegan.
+
+
+### En el visor: la web flotando frente a ti
+
+**🥽 En VR** (en el navegador del teléfono, en la misma página) o **🌐 Web** en la ventana **Más** del reproductor abren la web **dentro del visor**: la
+página flota frente a ti como una pantalla grande y, debajo, tiene una barra. Se usa como cualquier
+navegador: enlaces, botones, menús, buscadores y formularios.
+
+- **Clic**: apunta con la retícula a cualquier elemento de la página (enlace, botón, casilla, campo
+  de texto) y pulsa el botón del visor, toca la pantalla o pulsa A en el mando. Con el clic con la
+  mirada activado (en los ajustes de VrView), basta con mirar el enlace, botón o campo el tiempo de
+  espera: el anillo de la retícula se llena y hace clic una vez. Sobre texto, imágenes y videos no
+  hace clic, así que leer no activa nada. Los botones de la
+  barra y del teclado también se pulsan mirándolos, como en el resto de VrView.
+- **Teclado en el visor**: al hacer clic en un campo de texto de la página se abre un teclado debajo
+  de ella. Muestra lo que llevas escrito (con puntos si es una contraseña) y tiene ñ, números,
+  símbolos y vocales con acento (**?123**), mayúsculas (**⇧**), espacio, ⌫, flechas ← → para mover el
+  cursor y **⏎**, que envía el formulario o hace la búsqueda. Para pasar a otro campo, haz clic en él;
+  al hacer clic fuera de un campo, el teclado se cierra. También se abre con **⌨ Teclado**.
+- **Listas y mensajes de la página**: al hacer clic en una lista desplegable, sus opciones se abren en
+  una ventana del visor (con varias páginas si son muchas). Los avisos y preguntas de la página
+  («¿Seguro que quieres…?») también se muestran ahí, con **Aceptar** y **Cancelar**. Salir de la ventana
+  sin responder cuenta como Cancelar.
+- **🔍 Dirección**: escribe una dirección (con **.com** a la mano) o palabras para buscar en Google,
+  y **Ir**.
+- **Teclado Bluetooth**: si tienes uno conectado, escribe directo en el campo de la página.
+- **Barra**: ◀ Atrás, Adelante ▶, ⟳, 🔍 Dirección, ⌨ Teclado, Recentrar, **▲ Subir / ▼ Bajar**
+  (desplaza la página o el recuadro que está en medio), zoom − / ＋, **★ Favoritos** y **☆ Sitio**.
+  En la última fila: **🎬 Videos** (los videos que usó la página: ▶ Ver en el reproductor o
+  ⬇ Descargar), **⬇ Descargas**, **🔑 Acceso**, **📱 Pantalla del teléfono** (el navegador normal,
+  con las mismas sesiones y cookies) y **← Salir de la web**, que vuelve a donde estabas.
+- **Pantalla completa en VR**: el botón ⛶ del reproductor del sitio ya no manda el video a la
+  pantalla del teléfono, sino que lo muestra en el visor. **⛶ Video en VR** hace lo mismo con
+  cualquier video de la página, aunque el sitio no tenga pantalla completa. La página toma la forma
+  del video y se dibuja con el mismo motor del reproductor. En **Formato** eliges cómo se ve: pantalla
+  de cine (con **Pantalla grande**), 180°, 360°, ojo de pez o cubemap, en 2D o en 3D (lado a lado o
+  arriba-abajo). VrView recuerda el formato elegido para cada sitio. Si el título de la página trae
+  etiquetas (`180 SBS`, `360`…), lo toma solo.
+- En pantalla completa, un toque muestra u oculta la barra: ◀◀ 10 s, ▶/II, 10 s ▶▶, Recentrar,
+  Formato y ✕ Salir. La barra se oculta sola a los pocos segundos.
+- **Mando o teclado**: A / Enter = clic, B / Esc = atrás, ▲ / ▼ = desplazar, Y / R = recentrar,
+  L1 / F = entrar o salir de **⛶ Video en VR**, X / Menú = mostrar la barra, Espacio = ▶/II y, en
+  pantalla completa, ◀ / ▶ = 10 s atrás o adelante.
+
+Como se ve la imagen que dibuja la página, aquí sí se pueden ver videos que el reproductor del
+sistema no abre: los streams armados por partes o los de sitios que no dan la dirección del archivo.
+La calidad es la de la página (hasta 2048 px por el lado largo). Para la mejor calidad, saltos y
+marcas, usa **▶ Ver** en **🎬 Videos** cuando esté disponible, o descárgalo.
 
 ## El formato: dónde vive y cómo se decide
 
@@ -332,7 +424,9 @@ VrView/
 │   │   ├── CutList.cs           # cortes: unir, saltar al reproducir y reacomodar tiempos (Remap)
 │   │   ├── FolderSettingsLocator.cs # dónde está el vrview.json de un video (para VrCut)
 │   │   ├── WebMedia.cs          # detección de videos en páginas, favoritos web, direcciones
-│   │   ├── AppLinks.cs          # lo que se dicen VrView y VrBrowser (videos, cabeceras, ajustes)
+│   │   ├── AppLinks.cs          # videos y cabeceras HTTP que recibe el reproductor
+│   │   ├── WebDownloads.cs      # nombres y estado de las descargas · WebLogins.cs: accesos guardados
+│   │   ├── Windows.Browser.cs   # las ventanas del navegador en el visor
 │   │   ├── FormatDetector.cs    # etiquetas del nombre y proporciones → formato
 │   │   ├── FormatResolver.cs    # video → perfil/carpeta → metadatos → etiquetas → proporción
 │   │   ├── VideoFormat.cs       # proyección, estéreo, ajuste fino, recorte por ojo
@@ -349,12 +443,12 @@ VrView/
 │   ├── VrView/                 # net10.0-android: la app
 │   │   ├── MainActivity.cs      # carpeta, lista, continuar, perfil del visor por QR
 │   │   ├── PlayerActivity*.cs   # reproducción, ventanas y sus acciones, entrada, modo edición
-│   │   ├── SharedSettingsProvider.cs # da a VrBrowser la configuración del visor
+│   │   ├── Web/                 # navegador: teléfono (BrowserActivity), visor (VrBrowserActivity,
+│   │   │                        #   WebSurface), descargas (DownloadService) y accesos (LoginVault)
 │   │   ├── HeadTracker.cs       # sensores con anti-deriva
 │   │   ├── VideoFrames.cs, LibraryThumbs.cs, MediaInfoReader.cs
 │   │   ├── WindowView.cs        # las ventanas en la pantalla táctil
 │   │   └── Gl/                  # renderizador OpenGL ES, shaders, pintor de ventanas
-│   └── VrBrowser/              # net10.0-android: el navegador (app aparte, comparte Gl/ y ajustes)
 └── tests/VrView.Core.Tests/    # xUnit
 ```
 

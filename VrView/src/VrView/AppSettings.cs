@@ -260,6 +260,20 @@ internal sealed class AppSettings
         set => Edit(e => e.PutString("viewerUrl", value));
     }
 
+    /// <summary>Library folder (tree URI) the browser downloads into; null: the folder last opened.</summary>
+    public string? DownloadFolderUri
+    {
+        get => _prefs.GetString("downloadFolder", null);
+        set => Edit(e => e.PutString("downloadFolder", value));
+    }
+
+    /// <summary>Saved site logins (encrypted, see <see cref="LoginVault"/>).</summary>
+    public string? Logins
+    {
+        get => _prefs.GetString("webLogins", null);
+        set => Edit(e => e.PutString("webLogins", value));
+    }
+
     /// <summary>Folders picked so far (tree URIs), most recent first.</summary>
     public List<string> RecentFolders
     {

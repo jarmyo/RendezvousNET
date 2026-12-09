@@ -110,6 +110,7 @@ public static partial class Windows
         e.AddRange(Row(0.53f, 0.79f, 0.03f, 0.97f,
             Tile(MenuAction.StereoView, T("👓 VR viewer"), 0, s.Settings.StereoView),
             Tile(MenuAction.StereoView, T("📱 Screen"), 1, !s.Settings.StereoView),
+            Btn(MenuAction.OpenBrowser, T("🌐 Web")),
             Btn(MenuAction.Exit, T("← List")),
             Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));

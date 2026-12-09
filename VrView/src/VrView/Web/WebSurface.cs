@@ -157,12 +157,31 @@ internal sealed class WebSurface : IDisposable
         ev.Recycle();
     }
 
+    /// <summary>Hands the renderer's texture back (to a new surface after the page's renderer crashed), so it is not released.</summary>
+    public SurfaceTexture? TakeTexture()
+    {
+        var t = _texture;
+        _texture = null;
+        _display.Surface = null;
+        _surface?.Release();
+        _surface = null;
+        return t;
+    }
+
     public void Dispose()
     {
         _handler.RemoveCallbacksAndMessages(null);
         SetCustomView(null);
-        Web.StopLoading();
-        Web.Destroy();
+        try
+        {
+            Web.StopLoading();
+            Web.Destroy();
+        }
+        catch (Java.Lang.Exception ex)
+        {
+            // A page whose renderer already died.
+            Android.Util.Log.Warn("VrView", "Web view: " + ex.Message);
+        }
         _presentation.Dismiss();
         _display.Release();
         _surface?.Release();

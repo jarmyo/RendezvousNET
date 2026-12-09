@@ -6,7 +6,7 @@ namespace VrView.Core.Tests;
 public class AppLinksTests
 {
     [Fact]
-    public void Headers_survive_the_trip_between_the_apps()
+    public void Headers_survive_the_trip_to_the_player()
     {
         var sent = new Dictionary<string, string>
         {
@@ -27,14 +27,5 @@ public class AppLinksTests
     }
 
     [Fact]
-    public void Only_viewer_and_web_settings_are_shared()
-    {
-        Assert.True(AppLinks.IsShared("fov"));
-        Assert.True(AppLinks.IsShared("viewerUrl"));
-        Assert.True(AppLinks.IsShared("webFormat.example.com"));
-        Assert.True(AppLinks.IsWeb("webBookmarks"));
-        Assert.False(AppLinks.IsShared("folder"));
-        Assert.False(AppLinks.IsShared("lastVideo"));
-        Assert.Empty(AppLinks.DecodeHeaders(null));
-    }
+    public void No_headers_decode_to_nothing() => Assert.Empty(AppLinks.DecodeHeaders(null));
 }

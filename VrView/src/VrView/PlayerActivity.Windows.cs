@@ -321,6 +321,11 @@ public partial class PlayerActivity
         switch (action)
         {
             case MenuAction.Exit: Finish(); return;
+            case MenuAction.OpenBrowser:
+                // The browser in the headset, or the phone's one when the viewer is off.
+                CloseWindow(all: true);
+                StartActivity(_settings.StereoView ? VrBrowserActivity.CreateIntent(this) : BrowserActivity.CreateIntent(this));
+                return;
             case MenuAction.ProfileDelete: DeleteProfile(arg); break;
             case MenuAction.ClearVideo: ClearVideoData(); break;
             case MenuAction.ClearFolder:
@@ -858,6 +863,7 @@ public partial class PlayerActivity
     }
 
     private LibraryState? _library;
+    private int _downloadsSeen;
 
     private void EnsureLibrary()
     {

@@ -37,7 +37,7 @@ public class MainActivity : Activity
     private ProgressBar _progress = null!;
     private CancellationTokenSource? _scan;
     private TipJar _tipJar = null!;
-    private int _trashVersion;
+    private int _trashVersion, _downloadsSeen;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -66,9 +66,11 @@ public class MainActivity : Activity
         base.OnResume();
         // vrview.json may have been rewritten by VrCut while the app was in the background.
         FolderSettingsFile.CheckAllForExternalChanges();
-        if (_trashVersion != VideoTrash.Version && _settings.LastFolderUri is { } f && HasPermission(f))
-            LoadFolder(Uri.Parse(f)!); // a video was deleted in the player
+        if ((_trashVersion != VideoTrash.Version || _downloadsSeen != DownloadCenter.Version) &&
+            _settings.LastFolderUri is { } f && HasPermission(f))
+            LoadFolder(Uri.Parse(f)!); // a video was deleted in the player, or downloaded in the browser
         _trashVersion = VideoTrash.Version;
+        _downloadsSeen = DownloadCenter.Version;
         ApplyView(); // positions, "watched" and the order may have changed while playing
         UpdateResumeButton();
         UpdateToggleLabels();
@@ -131,6 +133,8 @@ public class MainActivity : Activity
         });
         row2.AddView(_shuffleButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         row2.AddView(_repeatButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        row2.AddView(MakeButton(T("🌐 Web"), (_, _) => StartActivity(BrowserActivity.CreateIntent(this))),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         root.AddView(row2);
 
         _viewerButton = MakeButton("", (_, _) => ViewerMenu());

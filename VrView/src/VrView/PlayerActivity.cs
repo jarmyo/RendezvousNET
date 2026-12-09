@@ -165,6 +165,8 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         HideSystemUi();
         // vrview.json may have been rewritten by VrCut while the app was in the background.
         FolderSettingsFile.CheckAllForExternalChanges();
+        // Videos downloaded in the browser: the library reads its folders again.
+        if (_downloadsSeen != DownloadCenter.Version) { _downloadsSeen = DownloadCenter.Version; _library = null; }
         _tracker.DisplayRotation = CurrentDisplayRotation();
         _tracker.Start();
         _glView.OnResume();

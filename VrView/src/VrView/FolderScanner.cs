@@ -115,6 +115,10 @@ internal static class FolderScanner
     public static bool HasChild(ContentResolver resolver, Uri treeUri, string folderId, string name) =>
         Children(resolver, treeUri, folderId).Any(c => c.Name == name);
 
+    /// <summary>Names of everything inside the folder <paramref name="folderId"/>.</summary>
+    public static HashSet<string> ChildNames(ContentResolver resolver, Uri treeUri, string folderId) =>
+        Children(resolver, treeUri, folderId).Select(c => c.Name).ToHashSet();
+
     public static string FolderName(ContentResolver resolver, Uri treeUri)
     {
         try

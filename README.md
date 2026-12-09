@@ -4,8 +4,7 @@ Utilidades para video VR (180°, 360°, ojo de pez, estéreo) escritas en **C# c
 
 | Proyecto | Plataforma | Para qué sirve |
 |---|---|---|
-| [**VrView**](VrView/README.md) | Android (`net10.0-android`) | Reproductor de video VR para usar el móvil en un visor tipo Cardboard. Reproduce carpetas enteras como lista, con aleatorio y repetición, y marca cortes en modo edición. |
-| [**VrBrowser**](VrView/src/VrBrowser/README.md) | Android (`net10.0-android`) | Navegador para el visor: la página flota dentro del VR, el video de la página se ve en pantalla completa en VR y los videos detectados se mandan al reproductor de VrView. |
+| [**VrView**](VrView/README.md) | Android (`net10.0-android`) | Reproductor de video VR para usar el móvil en un visor tipo Cardboard. Reproduce carpetas enteras como lista, con aleatorio y repetición, y marca cortes en modo edición. Trae un navegador, también dentro del visor, que descarga videos a la biblioteca. |
 | [**VrCut**](VrCut/README.md) | Mac y Windows (Avalonia) | Editor para quitar partes de videos MP4 **sin perder calidad** (`ffmpeg -c copy`), con archivos locales o directamente en el teléfono vía USB (adb). |
 
 VrView y VrCut trabajan juntas: en el visor (VrView, **modo edición**) marcas las partes que
@@ -28,7 +27,8 @@ viaja en el `vrview.json` que VrView guarda junto a los videos.
 - **Biblioteca, marcas, horizonte, audio y subtítulos** desde el visor, sin quitárselo.
 - **Modo edición** (interruptor aparte, para no mezclar con las marcas de favoritos): marca las
   partes a quitar, salta o muestra esas partes al reproducir y deja el corte a VrCut.
-- **Videos web** que le manda VrBrowser, con las cookies del sitio.
+- **Navegador web**, en el teléfono y dentro del visor: descarga videos directo a una carpeta de
+  la biblioteca, guarda accesos cifrados y mantiene las sesiones.
 - **Perfil del visor por código QR**, asistente de calibración de lentes y menú.
 - Controles por mirada, toque, mando Bluetooth o teclado.
 
@@ -37,15 +37,15 @@ La lógica independiente de Android vive en `VrView.Core` y tiene pruebas xUnit.
 
 Más detalles, controles y cómo compilar e instalar: [VrView/README.md](VrView/README.md).
 
-## VrBrowser — la web dentro del visor
+## La web dentro del visor
 
-App aparte, hermana de VrView: navegador con sitios favoritos que detecta el video (MP4 o stream
-HLS) de una página para verlo en VrView, guardarlo o descargarlo, y que con **🥽 En VR** pone la
-página flotando dentro del visor, con los videos incrustados en pantalla completa en VR (cine,
-180°, 360°, 2D o 3D). Usa la configuración del visor de VrView, así que se configura una sola vez.
-Comparte con VrView el motor VR y `VrView.Core`.
+El navegador de VrView pone la página flotando dentro del visor, con clic por mirada, teclado VR,
+favoritos y videos de la página en pantalla completa en VR (cine, 180°, 360°, 2D o 3D). Los botones
+de descarga de los sitios guardan el archivo **directo en una carpeta de la biblioteca**, y los
+accesos a los sitios se guardan cifrados para no teclear la contraseña con la mirada. Antes era una
+app aparte (VrBrowser); ahora es parte de VrView.
 
-Detalles: [VrView/src/VrBrowser/README.md](VrView/src/VrBrowser/README.md).
+Detalles: [VrView/README.md](VrView/README.md#la-web-navegar-descargar-e-iniciar-sesión).
 
 ## VrCut — cortes sin pérdida
 
@@ -90,7 +90,6 @@ RendezvousNET/
 ├── VrView/                    # reproductor VR para Android
 │   ├── src/VrView.Core/       # lógica pura (net10.0), testeable; VrCut también la usa
 │   ├── src/VrView/            # la app Android
-│   ├── src/VrBrowser/         # el navegador VR (app aparte, comparte el motor de VrView)
 │   └── tests/VrView.Core.Tests/
 └── VrCut/                     # editor de cortes sin pérdida (Avalonia, Mac/Windows)
 ```

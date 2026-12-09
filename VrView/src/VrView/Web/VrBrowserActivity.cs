@@ -22,7 +22,7 @@ namespace VrView;
 /// texture, so even videos the system player cannot open (protected or in-page streams) can be seen.
 /// </summary>
 [Activity(Label = "@string/app_name", Exported = false,
-    Name = "net.rendezvous.vrbrowser.VrBrowserActivity",
+    Name = "net.rendezvous.vrview.VrBrowserActivity",
     Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen",
     ScreenOrientation = ScreenOrientation.SensorLandscape,
     LaunchMode = LaunchMode.SingleTop,
@@ -205,6 +205,19 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     // Kind of the focused element at the last look: the keyboard opens when a text field gets the focus.
     private string _lastFieldKind = "";
 
+    // Videos of the page, downloads and the file a page offers
+    private int _mediaPage, _downloadSelected;
+    private PendingDownload? _ask;
+    private int _downloadsSeen;
+    /// <summary>Name of the folder downloads go to (read from the phone when it can change, not at every refresh).</summary>
+    private string _downloadFolder = "";
+    private long _lastDownloadRefresh;
+
+    // Saved logins: those of this site, and what was typed into a login form (offered to save when it is sent)
+    private List<SavedLogin> _logins = [];
+    private (string Url, string User, string Password)? _typedLogin, _offerLogin;
+    private string _loginSite = "";
+
     // Touch without the headset: drag to look around
     private float _downX, _downY, _lastX, _lastY;
     private long _downTime;
@@ -223,7 +236,6 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     {
         base.OnCreate(savedInstanceState);
         AppLanguage.Apply(this);
-        ViewerLink.SyncSettings(this);
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);
         if (OperatingSystem.IsAndroidVersionAtLeast(28))
             Window.Attributes!.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
@@ -240,6 +252,9 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
 
         _web = new WebSurface(this, PageWidth, PageHeight, PageDpi);
         SetupWebView(_web.Web);
+        _downloadsSeen = DownloadCenter.Version;
+        DownloadCenter.Changed += OnDownloadsChanged;
+        _downloadFolder = DownloadFolders.Current(this, _settings)?.Name ?? "";
         PushConfig();
 
         _glView = new GLSurfaceView(this);
@@ -283,6 +298,8 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         _handler.PostDelayed(Tick, TickMs);
         _handler.RemoveCallbacks(HoverTick);
         _handler.PostDelayed(HoverTick, HoverMs);
+        _downloadFolder = DownloadFolders.Current(this, _settings)?.Name ?? "";
+        LoadLogins();
     }
 
     protected override void OnPause()
@@ -303,6 +320,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     protected override void OnDestroy()
     {
         _handler.RemoveCallbacksAndMessages(null);
+        DownloadCenter.Changed -= OnDownloadsChanged;
         _dialog?.Cancel();
         _dialog = null;
         if (_ready) _web.Dispose();
@@ -402,7 +420,13 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             Password: !address && _field.Password,
             Caret: address ? _addressCaret : _field.Caret,
             Options: _options, MultipleChoice: _optionsMultiple, OptionsPage: _optionsPage,
-            DialogText: _dialogText, DialogAsks: _dialogAsks);
+            DialogText: _dialogText, DialogAsks: _dialogAsks,
+            Media: _media.Playable, MediaPage: _mediaPage,
+            Downloads: DownloadCenter.All(), DownloadSelected: _downloadSelected,
+            DownloadFolder: _downloadFolder,
+            AskName: _ask?.Name ?? "", AskDetail: _ask?.Detail ?? "", AskCanWatch: _ask?.Media is { CanPlay: true },
+            LoginUsers: _logins.Select(l => l.User).ToList(), Site: LoginList.SiteOf(_pageUrl),
+            SaveUser: _offerLogin?.User ?? "");
     }
 
     private void RefreshWindow()
@@ -488,6 +512,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         cookies.SetAcceptThirdPartyCookies(web, true);
         web.SetWebViewClient(new Client(this));
         web.SetWebChromeClient(new Chrome(this));
+        web.SetDownloadListener(new Downloads(this));
     }
 
     private void Load(string url)
@@ -503,13 +528,30 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         _pageUrl = url;
         _pageTitle = "";
         _media.Clear();
+        _mediaPage = 0;
+        LoginSent();
+        LoadLogins();
         RefreshWindow();
+    }
+
+    private void OnPageFinished(string? url)
+    {
+        // Sessions survive closing the app only once the cookies are on disk.
+        CookieManager.Instance?.Flush();
+        if (IsDestroyed || _logins.Count == 0 || _fullscreen) return;
+        _web.Web.EvaluateJavascript(LoginScripts.HasFormJs, new JsResult(r =>
+        {
+            if (r == "true" && _pane == BrowserPane.Bar) Notify(T("🔑 This site has a saved login: “🔑 Login” fills it in"), longer: true);
+        }));
     }
 
     private void OnUrlChanged(string? url)
     {
         if (url is null || url == _pageUrl) return;
         _pageUrl = url;
+        // Sites that log in without loading a new page.
+        LoginSent();
+        if (LoginList.SiteOf(url) != _loginSite) LoadLogins();
         RefreshWindow();
     }
 
@@ -522,7 +564,14 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     private void OnPageClick(float u, float v)
     {
         _lastActionAt = SystemClock.UptimeMillis();
-        if (_pane is BrowserPane.Sites or BrowserPane.Formats or BrowserPane.Options) { _pane = BrowserPane.Bar; RefreshWindow(); return; }
+        if (_pane is not (BrowserPane.Bar or BrowserPane.Keyboard or BrowserPane.Dialog))
+        {
+            _ask = null;
+            _offerLogin = null;
+            _pane = BrowserPane.Bar;
+            RefreshWindow();
+            return;
+        }
         // Typing an address: a click on the page leaves it. Typing in the page: the click may pick another field.
         if (_pane == BrowserPane.Keyboard && _kbTarget == KeyboardTarget.Address) { _pane = BrowserPane.Bar; RefreshWindow(); }
         if (_fullscreen) { Click(u, v); return; }
@@ -638,7 +687,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         }
         // Script for the page's own fields (any character); real key presses for frames of other sites.
         if (_field.InPage)
-            _web.Web.EvaluateJavascript(InsertJs(text), new JsResult(r => { if (r != "1") _web.Type(text); PollField(); }));
+            _web.Web.EvaluateJavascript(InsertJs(text), new JsResult(r => { if (r != "1") _web.Type(text); PollField(); ReadTypedLogin(); }));
         else _web.Type(text);
     }
 
@@ -651,7 +700,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             return;
         }
         if (_field.InPage)
-            _web.Web.EvaluateJavascript(BackspaceJs, new JsResult(r => { if (r != "1") _web.Key(Keycode.Del); PollField(); }));
+            _web.Web.EvaluateJavascript(BackspaceJs, new JsResult(r => { if (r != "1") _web.Key(Keycode.Del); PollField(); ReadTypedLogin(); }));
         else _web.Key(Keycode.Del);
     }
 
@@ -756,7 +805,47 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             case MenuAction.WebPlayPause: web.EvaluateJavascript(PlayPauseJs, null); _playing = !_playing; break;
             case MenuAction.WebBack10: web.EvaluateJavascript(SeekJs(-10), null); break;
             case MenuAction.WebFwd10: web.EvaluateJavascript(SeekJs(10), null); break;
-            case MenuAction.WebPlayer: OpenInPlayer(); break;
+            case MenuAction.WebPlayer: OpenInPlayer(_media.Playable.FirstOrDefault(m => m.CanPlay)); break;
+            case MenuAction.WebVideos: _pane = BrowserPane.Videos; break;
+            case MenuAction.WebVideosPage: _mediaPage = Math.Max(0, _mediaPage + arg); break;
+            case MenuAction.WebVideo:
+                if (arg >= 0 && arg < _media.Playable.Count) { _pane = BrowserPane.Bar; OpenInPlayer(_media.Playable[arg]); }
+                break;
+            case MenuAction.WebVideoDownload:
+                if (arg >= 0 && arg < _media.Playable.Count && _media.Playable[arg] is { CanDownload: true } dm)
+                    AskDownload(dm.Url, null, null, -1, dm);
+                break;
+            case MenuAction.WebDownloads:
+                _pane = BrowserPane.Downloads;
+                if (DownloadCenter.All().FirstOrDefault() is { } first && DownloadCenter.All().All(d => d.Id != _downloadSelected))
+                    _downloadSelected = first.Id;
+                break;
+            case MenuAction.WebDownloadSelect: _downloadSelected = arg; break;
+            case MenuAction.WebDownloadCancel: DownloadCenter.Cancel(_downloadSelected); break;
+            case MenuAction.WebDownloadForget: DownloadCenter.Forget(_downloadSelected); break;
+            case MenuAction.WebDownloadPlay: PlayDownload(_downloadSelected); return;
+            case MenuAction.WebDownloadFolder:
+                if (DownloadFolders.Cycle(this, _settings) is { } chosen) _downloadFolder = chosen.Name;
+                else Notify(T("Choose a folder in VrView's list first: downloads are saved there"), longer: true);
+                break;
+            case MenuAction.WebDownloadConfirm: ConfirmDownload(); break;
+            case MenuAction.WebDownloadWatch:
+                if (_ask?.Media is { } am) { _ask = null; _pane = BrowserPane.Bar; OpenInPlayer(am); }
+                break;
+            case MenuAction.WebLogins: LoadLogins(); _pane = BrowserPane.Logins; break;
+            case MenuAction.WebLoginFill: FillLogin(arg); break;
+            case MenuAction.WebLoginDelete:
+                if (arg >= 0 && arg < _logins.Count) { LoginVault.Remove(_settings, _logins[arg]); LoadLogins(); }
+                break;
+            case MenuAction.WebLoginSaveTyped: SaveTypedLogin(); break;
+            case MenuAction.WebLoginSaveYes:
+                if (_offerLogin is { } offer && LoginVault.Save(_settings, offer.Url, offer.User, offer.Password))
+                    Notify(T("Login saved"));
+                _offerLogin = null;
+                LoadLogins();
+                _pane = BrowserPane.Bar;
+                break;
+            case MenuAction.WebLoginSaveNo: _offerLogin = null; _pane = BrowserPane.Bar; break;
             case MenuAction.WebAddress: OpenKeyboard(KeyboardTarget.Address); break;
             case MenuAction.WebKeyboard:
                 if (_field.Typable) OpenKeyboard(KeyboardTarget.Page);
@@ -788,7 +877,11 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
                 Finish();
                 return;
             case MenuAction.Exit: Finish(); return;
-            case MenuAction.Back: _pane = BrowserPane.Bar; break;
+            case MenuAction.Back:
+                _ask = null;
+                // From a list opened over the keyboard, back to the keyboard.
+                _pane = BrowserPane.Bar;
+                break;
             case MenuAction.Hide:
                 // A click outside the window: closes a list or, in fullscreen, the bar. The bar under the page stays.
                 if (_pane != BrowserPane.Bar) _pane = BrowserPane.Bar;
@@ -808,10 +901,9 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     }
 
     /// <summary>Plays the video found on the page in VrView's own player (seeking, bookmarks, format editor).</summary>
-    private void OpenInPlayer()
+    private void OpenInPlayer(DetectedMedia? media)
     {
-        var media = _media.Playable.FirstOrDefault(m => m.CanPlay);
-        if (media is null) return;
+        if (media is null || !media.CanPlay) return;
         var bookmarks = _settings.Bookmarks;
         MediaItem item;
         if (bookmarks.FindVideo(media.PageUrl, media.Kind) is { } saved)
@@ -1058,6 +1150,184 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         return true;
     }
 
+    // ---- Downloads ----
+
+    /// <summary>A file waiting for "⬇ Download" (or to be watched instead).</summary>
+    private sealed record PendingDownload(string Url, string? ContentDisposition, string? MimeType, string Name, string Detail,
+        DetectedMedia? Media);
+
+    /// <summary>Asks in the viewer before downloading what the page offers.</summary>
+    private void AskDownload(string url, string? contentDisposition, string? mimeType, long size, DetectedMedia? media)
+    {
+        if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            Notify(T("This download is made by the page itself and cannot be saved; look for a direct link"), longer: true);
+            return;
+        }
+        string name = DownloadNames.FileName(url, contentDisposition, mimeType, _pageTitle);
+        string host = Host(url);
+        string detail = (size > 0 ? DownloadText.Size(size) + " · " : "") + host;
+        _ask = new PendingDownload(url, contentDisposition, mimeType, name, detail, media);
+        _pane = BrowserPane.DownloadAsk;
+        if (_fullscreen) _barVisible = true;
+        RefreshWindow();
+    }
+
+    private void ConfirmDownload()
+    {
+        if (_ask is not { } ask) return;
+        _ask = null;
+        string message = WebDownloads.Start(this, _settings, ask.Url, _pageUrl, _pageTitle, ask.ContentDisposition, ask.MimeType);
+        _pane = BrowserPane.Bar;
+        Notify(message, longer: true);
+    }
+
+    /// <summary>Plays a finished download in the player, with the other videos of its folder after it.</summary>
+    private void PlayDownload(int id)
+    {
+        if (DownloadCenter.All().FirstOrDefault(d => d.Id == id) is not { State: DownloadState.Done, Location: { } location } job)
+            return;
+        if (!MediaUtil.IsVideo(job.Name))
+        {
+            Notify(T("It is not a video: find it in the folder with the phone's Files app"), longer: true);
+            return;
+        }
+        StartActivity(PlayerActivity.CreateIntent(this, [new MediaItem(location, job.Name, job.Done)], 0));
+    }
+
+    private void OnDownloadsChanged()
+    {
+        long now = SystemClock.UptimeMillis();
+        RunOnUiThread(() =>
+        {
+            if (IsDestroyed) return;
+            if (DownloadCenter.Version != _downloadsSeen)
+            {
+                _downloadsSeen = DownloadCenter.Version;
+                if (DownloadCenter.All().FirstOrDefault(d => d.State == DownloadState.Done) is { } done)
+                    Notify(F("✓ Downloaded “{0}”: it is in the Library ({1})", done.Name, done.FolderName), longer: true);
+            }
+            // The progress is shown at most twice a second.
+            if (now - _lastDownloadRefresh < 500) return;
+            _lastDownloadRefresh = now;
+            RefreshWindow();
+        });
+    }
+
+    // ---- Saved logins ----
+
+    private void LoadLogins()
+    {
+        _loginSite = LoginList.SiteOf(_pageUrl);
+        _logins = LoginVault.For(_settings, _pageUrl);
+    }
+
+    private void FillLogin(int index)
+    {
+        if (index < 0 || index >= _logins.Count) return;
+        var login = _logins[index];
+        // Only into the site it belongs to, also if the page moved on meanwhile.
+        if (LoginList.SiteOf(_web.Web.Url ?? "") != login.Host) { LoadLogins(); return; }
+        if (LoginVault.Decrypt(login.Secret) is not { } password)
+        {
+            Notify(T("This saved login cannot be read anymore: save it again"), longer: true);
+            return;
+        }
+        _web.Web.EvaluateJavascript(LoginScripts.FillJs(login.User, password), new JsResult(r =>
+        {
+            if (r is null or "0" or "null") Notify(T("No login form in view: open the site's login page first"), longer: true);
+            else
+            {
+                _pane = BrowserPane.Bar;
+                Notify(T("Filled in: press the page's login button"), longer: true);
+                RefreshWindow();
+            }
+        }));
+    }
+
+    private void SaveTypedLogin()
+    {
+        string url = _web.Web.Url ?? _pageUrl;
+        _web.Web.EvaluateJavascript(LoginScripts.ReadJs, new JsResult(r =>
+        {
+            if (ParseLogin(r) is not { } typed)
+            {
+                Notify(T("Type the password in the page first"), longer: true);
+                return;
+            }
+            if (LoginVault.Save(_settings, url, typed.User, typed.Password)) Notify(T("Login saved"));
+            LoadLogins();
+            RefreshWindow();
+        }));
+    }
+
+    /// <summary>Remembers what is typed in a login form, to offer saving it once the form is sent.</summary>
+    private void ReadTypedLogin()
+    {
+        if (!_field.Password || IsDestroyed) return;
+        string url = _web.Web.Url ?? _pageUrl;
+        _web.Web.EvaluateJavascript(LoginScripts.ReadJs, new JsResult(r =>
+        {
+            if (ParseLogin(r) is { } typed) _typedLogin = (url, typed.User, typed.Password);
+        }));
+    }
+
+    /// <summary>The page moved on after a password was typed: the login was sent, offer to save it.</summary>
+    private void LoginSent()
+    {
+        if (_typedLogin is not { } typed) return;
+        _typedLogin = null;
+        if (typed.Password.Length == 0 || LoginVault.IsSaved(_settings, typed.Url, typed.User, typed.Password)) return;
+        _offerLogin = typed;
+        _pane = BrowserPane.LoginSave;
+    }
+
+    private static (string User, string Password)? ParseLogin(string? json)
+    {
+        if (string.IsNullOrEmpty(json) || json == "null") return null;
+        try
+        {
+            var r = JsonDocument.Parse(json).RootElement;
+            if (r.ValueKind != JsonValueKind.Object) return null;
+            string u = r.TryGetProperty("u", out var pu) ? pu.GetString() ?? "" : "";
+            string p = r.TryGetProperty("p", out var pp) ? pp.GetString() ?? "" : "";
+            return p.Length > 0 ? (u, p) : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    // ---- When the page breaks ----
+
+    /// <summary>
+    /// The page's renderer stopped (out of memory or a crash): a new page takes its place, at the same
+    /// address, instead of the whole app closing.
+    /// </summary>
+    private void RecreateWeb()
+    {
+        if (IsDestroyed) return;
+        var texture = _web.TakeTexture();
+        _web.Dispose();
+        if (_customCallback is not null) { _customCallback = null; LeaveFullscreen(); }
+        _web = new WebSurface(this, PageWidth, PageHeight, PageDpi);
+        SetupWebView(_web.Web);
+        if (texture is not null) _web.Attach(texture);
+        _fullscreen = false;
+        _pane = BrowserPane.Bar;
+        PushConfig();
+        string url = _pageUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? _pageUrl : HomeUrl;
+        _web.Web.LoadUrl(url);
+        Notify(T("The page stopped working and was opened again"), longer: true);
+        RefreshWindow();
+    }
+
+    private void OnLoadError(string description)
+    {
+        Notify(F("The page could not be opened: {0}", description), longer: true);
+    }
+
     // ---- Web callbacks ----
 
     private sealed class Client(VrBrowserActivity a) : WebViewClient
@@ -1086,10 +1356,55 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             base.DoUpdateVisitedHistory(view, url, isReload);
             a.OnUrlChanged(url);
         }
+
+        public override void OnPageFinished(WebView? view, string? url)
+        {
+            base.OnPageFinished(view, url);
+            a.OnPageFinished(url);
+        }
+
+        public override bool OnRenderProcessGone(WebView? view, RenderProcessGoneDetail? detail)
+        {
+            Android.Util.Log.Warn("VrView", "Page renderer gone, crashed: " + detail?.DidCrash());
+            if (view is not null && view == a._web.Web) a._handler.Post(a.RecreateWeb);
+            return true; // the app goes on; only the page is lost
+        }
+
+        public override void OnReceivedError(WebView? view, IWebResourceRequest? request, WebResourceError? error)
+        {
+            base.OnReceivedError(view, request, error);
+            // An address that turned into a download (or was left for another one) is not an error to show.
+            if (request?.IsForMainFrame == true && error?.Description is { } d && !d.Contains("ERR_ABORTED")) a.OnLoadError(d);
+        }
+
+        public override void OnReceivedSslError(WebView? view, SslErrorHandler? handler, Android.Net.Http.SslError? error)
+        {
+            // Never go on with a certificate that is not valid: a login could be read by others.
+            handler?.Cancel();
+            if (error?.Url is { } url && WebBookmarks.SameUrl(url, a._pageUrl))
+                a.OnLoadError(T("its security certificate is not valid"));
+        }
+    }
+
+    private sealed class Downloads(VrBrowserActivity a) : Java.Lang.Object, IDownloadListener
+    {
+        public void OnDownloadStart(string? url, string? userAgent, string? contentDisposition, string? mimetype, long contentLength)
+        {
+            if (url is null) return;
+            DetectedMedia? media = null;
+            if (MediaSniffer.Classify(url, mimetype) is { } kind && kind != StreamKind.Dash)
+            {
+                a._media.Add(url, a._pageUrl, a._pageTitle, mimetype);
+                media = a._media.Items.FirstOrDefault(m => m.Url == url);
+            }
+            a.AskDownload(url, contentDisposition, mimetype, contentLength, media);
+        }
     }
 
     private sealed class Chrome(VrBrowserActivity a) : WebChromeClient
     {
+        public override void OnPermissionRequest(PermissionRequest? request) => request?.Deny();
+
         public override void OnProgressChanged(WebView? view, int newProgress)
         {
             a._progress = newProgress;

@@ -39,6 +39,15 @@ public enum MenuAction
     WebOption, WebOptionsPage,
     // VR browser: a message of the page (alert / confirm)
     WebDialogOk, WebDialogCancel,
+    // VR browser: the videos of the page (Arg = index): watch or download; the page of the list
+    WebVideos, WebVideo, WebVideoDownload, WebVideosPage,
+    // VR browser: downloads (Select: Arg = download id); the file the page offers (Confirm / Watch)
+    WebDownloads, WebDownloadSelect, WebDownloadPlay, WebDownloadCancel, WebDownloadForget, WebDownloadFolder,
+    WebDownloadConfirm, WebDownloadWatch,
+    // VR browser: saved logins (Fill / Delete: Arg = index), and the offer to save what was typed
+    WebLogins, WebLoginFill, WebLoginDelete, WebLoginSaveTyped, WebLoginSaveYes, WebLoginSaveNo,
+    // Opens the web browser from the player
+    OpenBrowser,
     // Deleting the playing video (from its confirmation window)
     DeleteToTrash, DeletePermanently, AllowSilentTrash,
     // Moving the playing video to another folder of the chosen one (MoveTo: Arg = folder index)

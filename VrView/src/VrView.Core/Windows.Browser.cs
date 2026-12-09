@@ -1,7 +1,7 @@
 namespace VrView.Core;
 
 /// <summary>What the VR browser's window shows.</summary>
-public enum BrowserPane { Bar, Sites, Formats, Keyboard, Options, Dialog }
+public enum BrowserPane { Bar, Sites, Formats, Keyboard, Options, Dialog, Videos, Downloads, DownloadAsk, Logins, LoginSave }
 
 /// <summary>Where the VR keyboard writes: the focused field of the page, or the browser's address.</summary>
 public enum KeyboardTarget { Page, Address }
@@ -39,9 +39,25 @@ public sealed record BrowserUiModel(
     bool MultipleChoice = false,
     int OptionsPage = 0,
     string DialogText = "",
-    bool DialogAsks = false)
+    bool DialogAsks = false,
+    IReadOnlyList<DetectedMedia>? Media = null,
+    int MediaPage = 0,
+    IReadOnlyList<DownloadJob>? Downloads = null,
+    int DownloadSelected = 0,
+    string DownloadFolder = "",
+    string AskName = "",
+    string AskDetail = "",
+    bool AskCanWatch = false,
+    IReadOnlyList<string>? LoginUsers = null,
+    string Site = "",
+    string SaveUser = "")
 {
     public const int SitesPerPage = 8;
+    public const int MediaPerPage = 5;
+    public const int DownloadsPerPage = 6;
+    public const int LoginsPerPage = 4;
+
+    public int ActiveDownloads => Downloads?.Count(d => d.Active) ?? 0;
     public const int OptionsPerPage = 12;
 
     /// <summary>The page of the options list that shows the selected option.</summary>
@@ -74,6 +90,11 @@ public static partial class Windows
         BrowserPane.Keyboard => BrowserKeyboard(m),
         BrowserPane.Options => BrowserOptions(m),
         BrowserPane.Dialog => BrowserDialog(m),
+        BrowserPane.Videos => BrowserVideos(m),
+        BrowserPane.Downloads => BrowserDownloads(m),
+        BrowserPane.DownloadAsk => BrowserDownloadAsk(m),
+        BrowserPane.Logins => BrowserLogins(m),
+        BrowserPane.LoginSave => BrowserLoginSave(m),
         _ => m.Fullscreen ? BrowserFullscreenBar(m) : BrowserBar(m),
     };
 
@@ -93,12 +114,17 @@ public static partial class Windows
             Btn(MenuAction.WebZoomOut, "−"), Btn(MenuAction.WebZoomIn, "＋"),
             Btn(MenuAction.WebSites, T("★ Favorites")),
             Btn(MenuAction.WebStar, m.SiteSaved ? T("★ Site") : T("☆ Site"))));
+        int active = m.ActiveDownloads;
         e.AddRange(Row(0.75f, 0.95f, 0.02f, 0.98f,
             Btn(MenuAction.WebFullscreen, T("⛶ Video in VR")),
-            Btn(MenuAction.WebPlayer, m.VideoCount > 0 ? F("🎬 Videos ({0})", m.VideoCount) : T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
+            Btn(MenuAction.WebVideos, m.VideoCount > 0 ? F("🎬 Videos ({0})", m.VideoCount) : T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
+            Btn(MenuAction.WebDownloads, active > 0 ? F("⬇ Downloads ({0})", active) : T("⬇ Downloads")) with { Active = active > 0 },
+            Btn(MenuAction.WebLogins, T("🔑 Login")) with { Active = (m.LoginUsers?.Count ?? 0) > 0 },
             Btn(MenuAction.WebPhone, T("📱 Phone screen")),
-            Btn(MenuAction.Exit, T("Exit"))));
+            Btn(MenuAction.Exit, T("← Leave the web"))));
         string sub = m.Progress < 100 ? F("Loading… {0}%", m.Progress) + "   ·   " + m.Url : m.Url;
+        if (m.Downloads?.FirstOrDefault(d => d.State == DownloadState.Running) is { } running)
+            sub = "⬇ " + DownloadText.Status(running) + "   ·   " + sub;
         return new UiWindow(WindowKind.Browser, m.Title.Length > 0 ? m.Title : T("VR browser"), sub, aspect, e) { Width = width };
     }
 
@@ -116,7 +142,9 @@ public static partial class Windows
         }
         string label = m.Target == KeyboardTarget.Address ? T("Address or search")
             : m.FieldHint.Length > 0 ? m.FieldHint : T("Text field of the page");
-        e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(x0, 0.16f, x1, 0.30f)) { Text = shown, Detail = label });
+        bool login = m.Target == KeyboardTarget.Page && (m.LoginUsers?.Count ?? 0) > 0;
+        e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(x0, 0.16f, login ? 0.8f : x1, 0.30f)) { Text = shown, Detail = label });
+        if (login) e.Add(Btn(MenuAction.WebLogins, T("🔑 Fill in")).At(new UiRect(0.82f, 0.17f, x1, 0.29f)));
 
         var rows = BrowserUiModel.KeyRows(m.Layer);
         UiElement Key(char c) => Btn(MenuAction.WebKey, BrowserUiModel.KeyText(c, m.Shift), c);
@@ -182,7 +210,7 @@ public static partial class Windows
             }));
         e.AddRange(Row(0.69f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.WebFormats, F("Format: {0}", m.Format.ShortLabel)),
-            Btn(MenuAction.WebPlayer, T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
+            Btn(MenuAction.WebVideos, T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
             Btn(MenuAction.WebExitFullscreen, T("✕ Exit fullscreen"))));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Browser, m.Title.Length > 0 ? m.Title : T("VR browser"),
@@ -288,5 +316,129 @@ public static partial class Windows
             Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Browser, T("★ Favorites"), F("{0} of {1}", page + 1, pages), aspect, e) { Width = width };
+    }
+
+    /// <summary>The videos the page played: watch each one in the player, or download the whole files.</summary>
+    private static UiWindow BrowserVideos(BrowserUiModel m)
+    {
+        const float aspect = 1.9f, width = 2.3f;
+        var media = m.Media ?? [];
+        int pages = Math.Max(1, (media.Count + BrowserUiModel.MediaPerPage - 1) / BrowserUiModel.MediaPerPage);
+        int page = Math.Clamp(m.MediaPage, 0, pages - 1);
+        var e = new List<UiElement>();
+        for (int i = page * BrowserUiModel.MediaPerPage, row = 0; i < media.Count && row < BrowserUiModel.MediaPerPage; i++, row++)
+        {
+            var v = media[i];
+            float y0 = 0.16f + row * 0.13f, y1 = y0 + 0.115f;
+            string host = Uri.TryCreate(v.Url, UriKind.Absolute, out var u) ? u.Host : "";
+            e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.03f, y0, 0.6f, y1))
+            {
+                Text = MediaSniffer.DisplayName(v.Url, v.PageTitle), Detail = v.KindLabel + " · " + host,
+            });
+            e.AddRange(Row(y0, y1, 0.62f, 0.97f,
+                Btn(MenuAction.WebVideo, T("▶ Watch"), i) with { Enabled = v.CanPlay },
+                Btn(MenuAction.WebVideoDownload, T("⬇ Download"), i) with { Enabled = v.CanDownload }));
+        }
+        e.AddRange(Row(0.83f, 0.95f, 0.03f, 0.97f,
+            Btn(MenuAction.WebVideosPage, T("◀ Page"), -1) with { Enabled = page > 0 },
+            Btn(MenuAction.WebVideosPage, T("Page ▶"), 1) with { Enabled = page < pages - 1 },
+            Btn(MenuAction.Back, T("← Back"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Browser, T("🎬 Videos on this page"),
+            T("Streams (HLS) can be watched; only whole files can be downloaded"), aspect, e) { Width = width };
+    }
+
+    /// <summary>A file the page offers (its download button): download it into the library, or watch it now.</summary>
+    private static UiWindow BrowserDownloadAsk(BrowserUiModel m)
+    {
+        const float aspect = 2.4f, width = 2.2f;
+        var e = new List<UiElement>
+        {
+            new(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.2f, 0.95f, 0.5f)) { Text = m.AskName, Detail = m.AskDetail, Active = true },
+        };
+        e.AddRange(Row(0.56f, 0.72f, 0.05f, 0.95f,
+            Btn(MenuAction.WebDownloadFolder, F("📁 Folder: {0}", m.DownloadFolder.Length > 0 ? m.DownloadFolder : T("none"))),
+            Btn(MenuAction.WebDownloadWatch, T("▶ Watch without downloading")) with { Enabled = m.AskCanWatch }));
+        e.AddRange(Row(0.78f, 0.94f, 0.05f, 0.95f,
+            Btn(MenuAction.Back, T("Cancel")),
+            Btn(MenuAction.WebDownloadConfirm, T("⬇ Download")) with { Enabled = m.DownloadFolder.Length > 0 }));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Browser, T("⬇ Download"), T("It is saved in the folder and appears in the Library"), aspect, e) { Width = width };
+    }
+
+    /// <summary>The downloads of this session: progress, cancel, and play the finished ones.</summary>
+    private static UiWindow BrowserDownloads(BrowserUiModel m)
+    {
+        const float aspect = 1.9f, width = 2.3f;
+        var jobs = m.Downloads ?? [];
+        var e = new List<UiElement>();
+        var shown = jobs.Take(BrowserUiModel.DownloadsPerPage).ToList();
+        for (int i = 0; i < shown.Count; i++)
+        {
+            var d = shown[i];
+            float y0 = 0.16f + i * 0.105f;
+            e.Add(new UiElement(UiKind.Tile, MenuAction.WebDownloadSelect, new UiRect(0.03f, y0, 0.97f, y0 + 0.095f))
+            {
+                Text = d.Name, Detail = DownloadText.Status(d) + " · " + d.FolderName, Arg = d.Id, Active = d.Id == m.DownloadSelected,
+                Value = d.State == DownloadState.Running ? d.Fraction : 0f, Danger = d.State == DownloadState.Failed,
+            });
+        }
+        if (shown.Count == 0)
+            e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.3f, 0.95f, 0.55f))
+            {
+                Text = T("No downloads yet"),
+                Detail = T("Press a download button of a page, or ⬇ on a video of “🎬 Videos”. Files go to the folder below."),
+            });
+        var sel = jobs.FirstOrDefault(d => d.Id == m.DownloadSelected);
+        e.AddRange(Row(0.83f, 0.95f, 0.03f, 0.97f,
+            Btn(MenuAction.WebDownloadPlay, T("▶ Watch")) with { Enabled = sel is { State: DownloadState.Done } },
+            Btn(MenuAction.WebDownloadCancel, T("✕ Stop")) with { Enabled = sel is { Active: true }, Danger = true },
+            Btn(MenuAction.WebDownloadForget, T("Clear from list")) with { Enabled = sel is { Active: false } },
+            Btn(MenuAction.WebDownloadFolder, F("📁 Folder: {0}", m.DownloadFolder.Length > 0 ? m.DownloadFolder : T("none"))),
+            Btn(MenuAction.Back, T("← Back"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Browser, T("⬇ Downloads"),
+            sel is null && shown.Count > 0 ? T("Look at a download to choose it") : T("They keep going with the browser closed"), aspect, e) { Width = width };
+    }
+
+    /// <summary>Saved logins of this site: fill the page's form with one, or save what was typed.</summary>
+    private static UiWindow BrowserLogins(BrowserUiModel m)
+    {
+        const float aspect = 2.0f, width = 2.2f;
+        var users = m.LoginUsers ?? [];
+        var e = new List<UiElement>();
+        for (int i = 0; i < users.Count && i < BrowserUiModel.LoginsPerPage; i++)
+        {
+            float y0 = 0.17f + i * 0.13f;
+            e.Add(Btn(MenuAction.WebLoginFill, F("🔑 Fill in: {0}", users[i].Length > 0 ? users[i] : T("(no user)")), i)
+                .At(new UiRect(0.03f, y0, 0.78f, y0 + 0.115f)));
+            e.Add(Btn(MenuAction.WebLoginDelete, "🗑", i).At(new UiRect(0.8f, y0, 0.97f, y0 + 0.115f)) with { Danger = true });
+        }
+        if (users.Count == 0)
+            e.Add(new UiElement(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.2f, 0.95f, 0.6f))
+            {
+                Text = T("No login saved for this site"),
+                Detail = T("Type your user and password in the page, then press “Save what I typed”. When you log in, it is also offered."),
+            });
+        e.AddRange(Row(0.82f, 0.95f, 0.03f, 0.97f,
+            Btn(MenuAction.WebLoginSaveTyped, T("💾 Save what I typed")),
+            Btn(MenuAction.Back, T("← Back"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Browser, F("🔑 Login · {0}", m.Site.Length > 0 ? m.Site : "—"),
+            T("Passwords are kept encrypted on this phone only"), aspect, e) { Width = width };
+    }
+
+    private static UiWindow BrowserLoginSave(BrowserUiModel m)
+    {
+        const float aspect = 2.6f, width = 2.1f;
+        var e = new List<UiElement>
+        {
+            new(UiKind.Text, MenuAction.None, new UiRect(0.05f, 0.22f, 0.95f, 0.62f))
+            {
+                Text = m.SaveUser.Length > 0 ? m.SaveUser : T("(no user)"), Detail = m.Site, Active = true,
+            },
+        };
+        e.AddRange(Row(0.7f, 0.92f, 0.2f, 0.95f, Btn(MenuAction.WebLoginSaveNo, T("Not now")), Btn(MenuAction.WebLoginSaveYes, T("💾 Save"))));
+        return new UiWindow(WindowKind.Browser, T("Save this login?"), T("Next time fill it in with “🔑 Login”"), aspect, e) { Width = width };
     }
 }

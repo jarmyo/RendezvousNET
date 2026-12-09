@@ -19,15 +19,15 @@ namespace VrView;
 /// viewer instead of the site's, saved as a web video or, for
 /// whole files, downloaded. Sites can be saved as favorites. Videos protected with DRM cannot be played.
 /// </summary>
-[Activity(Label = "@string/app_name", MainLauncher = true, Exported = true,
-    Name = "net.rendezvous.vrbrowser.BrowserActivity",
+[Activity(Label = "@string/app_name", Exported = false,
+    Name = "net.rendezvous.vrview.BrowserActivity",
     Theme = "@android:style/Theme.DeviceDefault.NoActionBar",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout |
                            ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
 public class BrowserActivity : Activity
 {
     public const string ExtraUrl = "vrview.url";
-    private const int RequestStorage = 7;
+    private const int RequestNotifications = 7, RequestFolder = 8;
     private const int ScanMs = 2500;
 
     // Video elements and links to videos in the page (requests made inside other frames are seen by the client).
@@ -48,7 +48,8 @@ public class BrowserActivity : Activity
     private readonly Handler _handler = new(Looper.MainLooper!);
     private string _pageUrl = "", _pageTitle = "";
     private bool _resumed;
-    private Action? _afterPermission;
+    private Action? _afterFolder;
+    private LinearLayout _root = null!;
 
     public static Intent CreateIntent(Context context, string? url = null)
     {
@@ -63,7 +64,6 @@ public class BrowserActivity : Activity
     {
         base.OnCreate(savedInstanceState);
         AppLanguage.Apply(this);
-        ViewerLink.SyncSettings(this);
         _settings = new AppSettings(this);
         SetContentView(SystemBarsPadding.Apply(BuildLayout()));
         SetupWebView();
@@ -133,7 +133,7 @@ public class BrowserActivity : Activity
 
     private View BuildLayout()
     {
-        var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var root = _root = new LinearLayout(this) { Orientation = Orientation.Vertical };
         root.SetBackgroundColor(Color.Rgb(18, 24, 32));
 
         var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -168,7 +168,7 @@ public class BrowserActivity : Activity
         _videosButton = SmallButton("", (_, _) => ShowVideos());
         foreach (var b in new[] { _starButton, SmallButton(T("★ Favorites"), (_, _) => ShowFavorites()), _videosButton,
                                   SmallButton(T("🥽 In VR"), (_, _) => OpenInVr()),
-                                  SmallButton(T("Exit"), (_, _) => Finish()) })
+                                  SmallButton(T("⋯ More"), (_, _) => MoreMenu()) })
             actions.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         root.AddView(actions);
 
@@ -337,7 +337,7 @@ public class BrowserActivity : Activity
             options.Add((T("▶ Watch in the VrView viewer"), () => Play(media)));
             options.Add((T("★ Save to Web videos"), () => SaveVideo(media)));
         }
-        if (media.CanDownload) options.Add((T("⬇ Download to Download/VrView"), () => Download(media.Url, null, null)));
+        if (media.CanDownload) options.Add((DownloadLabel(), () => Download(media.Url, null, null)));
         options.Add((T("📋 Copy the link"), () => CopyLink(media.Url)));
         string title = media.CanPlay ? MediaSniffer.DisplayName(media.Url, _pageTitle)
             : T("DASH: the system player cannot play this format");
@@ -406,46 +406,181 @@ public class BrowserActivity : Activity
 
     // ---- Downloads ----
 
+    private string DownloadLabel() => DownloadFolders.Current(this, _settings) is { } f
+        ? F("⬇ Download to {0}", f.Name) : T("⬇ Download (choose a folder)");
+
+    /// <summary>Downloads into the library's folder (asking for one the first time), with a notification.</summary>
     private void Download(string url, string? contentDisposition, string? mimeType)
     {
-        if (!OperatingSystem.IsAndroidVersionAtLeast(29) &&
-            CheckSelfPermission(Manifest.Permission.WriteExternalStorage) != Permission.Granted)
+        if (DownloadFolders.Current(this, _settings) is null && url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {
-            // Android 8–9 need the storage permission to save in Descargas.
-            _afterPermission = () => Download(url, contentDisposition, mimeType);
-            RequestPermissions([Manifest.Permission.WriteExternalStorage], RequestStorage);
+            ChooseDownloadFolder(() => Download(url, contentDisposition, mimeType));
             return;
         }
-        string name = URLUtil.GuessFileName(url, contentDisposition, mimeType) ?? MediaSniffer.FileName(url);
-        if (MediaSniffer.Classify(url, mimeType) == StreamKind.File && !string.IsNullOrEmpty(MediaSniffer.FileName(url)))
-            name = MediaSniffer.FileName(url);
-        name = string.Concat(name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) || c is ':' or '*' or '?' ? '_' : c));
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
+            CheckSelfPermission(Manifest.Permission.PostNotifications) != Permission.Granted)
+            RequestPermissions([Manifest.Permission.PostNotifications], RequestNotifications); // the progress; it downloads anyway
+        Toast.MakeText(this, WebDownloads.Start(this, _settings, url, _pageUrl, _pageTitle, contentDisposition, mimeType), ToastLength.Long)!.Show();
+    }
+
+    /// <summary>The system folder picker, for the folder downloads go to (it joins the library's folders).</summary>
+    private void ChooseDownloadFolder(Action? then)
+    {
+        _afterFolder = then;
+        var intent = new Intent(Intent.ActionOpenDocumentTree);
+        intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission |
+                        ActivityFlags.GrantPersistableUriPermission);
         try
         {
-            var request = new DownloadManager.Request(Uri.Parse(url));
-            foreach (var (key, value) in WebHeaders.For(this, url, _pageUrl)) request.AddRequestHeader(key, value);
-            request.SetTitle(name);
-            request.SetDescription("VrView");
-            if (mimeType is { Length: > 0 }) request.SetMimeType(mimeType);
-            request.SetNotificationVisibility(DownloadVisibility.VisibleNotifyCompleted);
-            request.SetDestinationInExternalPublicDir(Android.OS.Environment.DirectoryDownloads, "VrView/" + name);
-            (GetSystemService(DownloadService) as DownloadManager)!.Enqueue(request);
-            Toast.MakeText(this, F("Downloading “{0}” to Download/VrView (choose that folder in VrView to watch it)", name), ToastLength.Long)!.Show();
+#pragma warning disable CA1422
+            StartActivityForResult(intent, RequestFolder);
+#pragma warning restore CA1422
         }
-        catch (Exception ex) when (ex is Java.Lang.Exception or ArgumentException)
+        catch (ActivityNotFoundException)
         {
-            Toast.MakeText(this, F("Could not download: {0}", ex.Message), ToastLength.Long)!.Show();
+            Toast.MakeText(this, T("This device has no folder picker."), ToastLength.Long)!.Show();
         }
     }
 
-    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
-        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != RequestStorage) return;
-        var next = _afterPermission;
-        _afterPermission = null;
-        if (grantResults.Length > 0 && grantResults[0] == Permission.Granted) next?.Invoke();
-        else Toast.MakeText(this, T("Without storage permission nothing can be saved to Download"), ToastLength.Long)!.Show();
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode != RequestFolder) return;
+        var next = _afterFolder;
+        _afterFolder = null;
+        if (resultCode != Result.Ok || data?.Data is not { } tree) return;
+        try
+        {
+            ContentResolver!.TakePersistableUriPermission(tree, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
+        }
+        catch (Java.Lang.SecurityException)
+        {
+            Toast.MakeText(this, T("That folder cannot be kept: choose another one"), ToastLength.Long)!.Show();
+            return;
+        }
+        _settings.AddRecentFolder(tree.ToString()!);
+        _settings.DownloadFolderUri = tree.ToString();
+        next?.Invoke();
+    }
+
+    private void MoreMenu()
+    {
+        int active = DownloadCenter.ActiveCount;
+        var folder = DownloadFolders.Current(this, _settings);
+        var options = new List<(string Label, Action Run)>
+        {
+            (active > 0 ? F("⬇ Downloads ({0})", active) : T("⬇ Downloads"), ShowDownloads),
+            (T("🔑 Saved logins"), ShowLogins),
+            (F("📁 Download folder: {0}", folder?.Name ?? T("none")), () => ChooseDownloadFolder(null)),
+            (T("Exit"), Finish),
+        };
+        new AlertDialog.Builder(this)
+            .SetItems(options.Select(o => o.Label).ToArray(), (_, e) => options[e.Which].Run())!
+            .Show();
+    }
+
+    private void ShowDownloads()
+    {
+        var jobs = DownloadCenter.All();
+        if (jobs.Count == 0)
+        {
+            new AlertDialog.Builder(this)
+                .SetTitle(T("No downloads yet"))!
+                .SetMessage(T("Press a download button of a page, or ⬇ on a video of “🎬 Videos”. Files go to the folder below."))!
+                .SetPositiveButton(T("Got it"), (_, _) => { })!
+                .Show();
+            return;
+        }
+        string[] labels = jobs.Select(j => $"{j.Name}\n{DownloadText.Status(j)} · {j.FolderName}").ToArray();
+        new AlertDialog.Builder(this)
+            .SetTitle(T("⬇ Downloads"))!
+            .SetItems(labels, (_, e) =>
+            {
+                var job = jobs[e.Which];
+                if (job.Active)
+                    new AlertDialog.Builder(this)
+                        .SetTitle(job.Name)!
+                        .SetPositiveButton(T("✕ Stop"), (_, _) => DownloadCenter.Cancel(job.Id))!
+                        .SetNegativeButton(T("Close"), (_, _) => { })!
+                        .Show();
+                else if (job is { State: DownloadState.Done, Location: { } location } && MediaUtil.IsVideo(job.Name))
+                    StartActivity(PlayerActivity.CreateIntent(this, [new MediaItem(location, job.Name, job.Done)], 0));
+                else DownloadCenter.Forget(job.Id);
+            })!
+            .SetNegativeButton(T("Close"), (_, _) => { })!
+            .Show();
+    }
+
+    private void ShowLogins()
+    {
+        string url = _web.Url ?? _pageUrl;
+        var logins = LoginVault.For(_settings, url);
+        var labels = logins.Select(l => F("🔑 Fill in: {0}", l.User.Length > 0 ? l.User : T("(no user)"))).ToList();
+        labels.Add(T("💾 Save what I typed"));
+        var dialog = new AlertDialog.Builder(this)
+            .SetTitle(F("🔑 Login · {0}", LoginList.SiteOf(url) is { Length: > 0 } site ? site : "—"))!
+            .SetItems(labels.ToArray(), (_, e) =>
+            {
+                if (e.Which < logins.Count) FillLogin(logins[e.Which]);
+                else SaveTypedLogin();
+            })!
+            .SetNegativeButton(T("Close"), (_, _) => { })!
+            .Create()!;
+        dialog.Show();
+        dialog.ListView!.ItemLongClick += (_, e) =>
+        {
+            if (e.Position >= logins.Count) return;
+            dialog.Dismiss();
+            LoginVault.Remove(_settings, logins[e.Position]);
+            Toast.MakeText(this, T("Login deleted"), ToastLength.Short)!.Show();
+        };
+    }
+
+    private void FillLogin(SavedLogin login)
+    {
+        if (LoginList.SiteOf(_web.Url ?? "") != login.Host || LoginVault.Decrypt(login.Secret) is not { } password)
+        {
+            Toast.MakeText(this, T("This saved login cannot be read anymore: save it again"), ToastLength.Long)!.Show();
+            return;
+        }
+        _web.EvaluateJavascript(LoginScripts.FillJs(login.User, password), new JsResult(r =>
+            Toast.MakeText(this, r is null or "0" or "null" ? T("No login form in view: open the site's login page first")
+                : T("Filled in: press the page's login button"), ToastLength.Long)!.Show()));
+    }
+
+    private void SaveTypedLogin()
+    {
+        string url = _web.Url ?? _pageUrl;
+        _web.EvaluateJavascript(LoginScripts.ReadJs, new JsResult(r =>
+        {
+            string? user = null, password = null;
+            try
+            {
+                if (r is { Length: > 0 } && r != "null" && JsonDocument.Parse(r).RootElement is { ValueKind: JsonValueKind.Object } o)
+                {
+                    user = o.TryGetProperty("u", out var u) ? u.GetString() : "";
+                    password = o.TryGetProperty("p", out var p) ? p.GetString() : null;
+                }
+            }
+            catch (JsonException) { }
+            bool saved = password is { Length: > 0 } && LoginVault.Save(_settings, url, user ?? "", password);
+            Toast.MakeText(this, saved ? T("Login saved") : T("Type the password in the page first"), ToastLength.Long)!.Show();
+        }));
+    }
+
+    /// <summary>The page's renderer stopped: a new page takes its place instead of the app closing.</summary>
+    private void RecreateWeb()
+    {
+        if (IsDestroyed) return;
+        int index = _root.IndexOfChild(_web);
+        _root.RemoveView(_web);
+        try { _web.Destroy(); }
+        catch (Java.Lang.Exception) { }
+        _web = new WebView(this);
+        _root.AddView(_web, index, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+        SetupWebView();
+        if (_pageUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)) _web.LoadUrl(_pageUrl);
+        Toast.MakeText(this, T("The page stopped working and was opened again"), ToastLength.Long)!.Show();
     }
 
     // ---- Favorites ----
@@ -556,10 +691,29 @@ public class BrowserActivity : Activity
             base.DoUpdateVisitedHistory(view, url, isReload);
             a.OnUrlChanged(url);
         }
+
+        public override void OnPageFinished(WebView? view, string? url)
+        {
+            base.OnPageFinished(view, url);
+            CookieManager.Instance?.Flush(); // the session is kept when the app closes
+        }
+
+        public override bool OnRenderProcessGone(WebView? view, RenderProcessGoneDetail? detail)
+        {
+            if (view is not null && view == a._web) a._handler.Post(a.RecreateWeb);
+            return true;
+        }
+
+        public override void OnReceivedSslError(WebView? view, SslErrorHandler? handler, Android.Net.Http.SslError? error)
+        {
+            handler?.Cancel();
+            Toast.MakeText(a, F("The page could not be opened: {0}", T("its security certificate is not valid")), ToastLength.Long)!.Show();
+        }
     }
 
     private sealed class Chrome(BrowserActivity a) : WebChromeClient
     {
+        public override void OnPermissionRequest(PermissionRequest? request) => request?.Deny();
         public override void OnProgressChanged(WebView? view, int newProgress) => a.OnProgress(newProgress);
         public override void OnReceivedTitle(WebView? view, string? title) => a.OnTitle(title);
     }
@@ -574,10 +728,10 @@ public class BrowserActivity : Activity
                 // A video the site offers to download: it can also be watched right away.
                 a._media.Add(url, a._pageUrl, a._pageTitle, mimetype);
                 a.UpdateVideosButton();
-                var media = a._media.Items[0];
+                var media = a._media.Items.FirstOrDefault(m => m.Url == url) ?? a._media.Items[0];
                 new AlertDialog.Builder(a)
                     .SetTitle(MediaSniffer.DisplayName(url, a._pageTitle))!
-                    .SetItems([T("⬇ Download to Download/VrView"), T("▶ Watch now in the viewer"), T("★ Save to Web videos")], (_, e) =>
+                    .SetItems([a.DownloadLabel(), T("▶ Watch now in the viewer"), T("★ Save to Web videos")], (_, e) =>
                     {
                         if (e.Which == 0) a.Download(url, contentDisposition, mimetype);
                         else if (e.Which == 1) a.Play(media);
