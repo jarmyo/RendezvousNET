@@ -45,9 +45,13 @@ internal static class MediaInfoReader
     }
 
     /// <summary>The format the spherical metadata describes, or null.</summary>
-    public static VideoFormat? FormatOf(SphericalInfo? s)
+    /// <param name="width">Frame width, or 0: with only an <c>st3d</c> box the frame's shape decides 180° or flat 3D.</param>
+    public static VideoFormat? FormatOf(SphericalInfo? s, int width = 0, int height = 0)
     {
-        if (s is null || s.Projection == SphericalProjection.None) return null;
+        if (s is null) return null;
+        // Only the packing is written (st3d without sv3d), as many sites save 180° side-by-side videos.
+        if (s.Projection == SphericalProjection.None)
+            return s.Stereo is { } packing and not StereoMode.Mono ? FormatDetector.FromStereo(packing, s.SwapEyes, width, height) : null;
         var stereo = s.Stereo ?? StereoMode.Mono;
         return s.Projection switch
         {

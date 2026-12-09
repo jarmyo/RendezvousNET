@@ -176,6 +176,15 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     private bool _ready;
 
     private string _pageUrl = "", _pageTitle = "";
+    /// <summary>
+    /// True from an address typed in the bar until a page loads: a file opened that way has no referring page
+    /// (sending the previous page, as Chrome does not, makes some servers refuse it).
+    /// </summary>
+    private bool _typedNavigation;
+
+    /// <summary>The page to send as the download's referrer.</summary>
+    private string Referrer => _typedNavigation ? "" : _pageUrl;
+
     private int _progress = 100;
     private BrowserPane _pane = BrowserPane.Bar;
     private int _sitesPage;
@@ -517,6 +526,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
 
     private void Load(string url)
     {
+        _typedNavigation = true;
         _web.Web.LoadUrl(url);
         _pageUrl = url;
         RefreshWindow();
@@ -536,6 +546,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
 
     private void OnPageFinished(string? url)
     {
+        _typedNavigation = false;
         // Sessions survive closing the app only once the cookies are on disk.
         CookieManager.Instance?.Flush();
         if (IsDestroyed || _logins.Count == 0 || _fullscreen) return;
@@ -1177,7 +1188,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     {
         if (_ask is not { } ask) return;
         _ask = null;
-        string message = WebDownloads.Start(this, _settings, ask.Url, _pageUrl, _pageTitle, ask.ContentDisposition, ask.MimeType);
+        string message = WebDownloads.Start(this, _settings, ask.Url, Referrer, _pageTitle, ask.ContentDisposition, ask.MimeType);
         _pane = BrowserPane.Bar;
         Notify(message, longer: true);
     }

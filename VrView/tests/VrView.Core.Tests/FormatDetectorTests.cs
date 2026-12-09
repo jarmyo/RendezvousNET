@@ -72,4 +72,25 @@ public class FormatDetectorTests
         Assert.True(FormatDetector.HasTags("x_SBS.mp4"));
         Assert.False(FormatDetector.HasTags("vacaciones 2024.mp4"));
     }
+
+    [Theory]
+    // A site's 180° video: only the st3d box says "left-right", the 2:1 frame says 180°.
+    [InlineData(StereoMode.SideBySide, 2160, 1080, Projection.Dome180)]
+    [InlineData(StereoMode.SideBySide, 3840, 1080, Projection.Flat)]
+    [InlineData(StereoMode.SideBySide, 0, 0, Projection.Dome180)]
+    [InlineData(StereoMode.TopBottom, 2048, 2048, Projection.Sphere360)]
+    [InlineData(StereoMode.TopBottom, 1080, 2160, Projection.Dome180)]
+    public void FromStereo_UsesTheFrameShape(StereoMode stereo, int width, int height, Projection expected)
+    {
+        var f = FormatDetector.FromStereo(stereo, swapEyes: false, width, height);
+        Assert.Equal(expected, f.Projection);
+        Assert.Equal(stereo, f.Stereo);
+    }
+
+    [Fact]
+    public void FromStereo_KeepsSwappedEyes()
+    {
+        Assert.True(FormatDetector.FromStereo(StereoMode.SideBySide, true, 2160, 1080).SwapEyes);
+        Assert.False(FormatDetector.FromStereo(StereoMode.Mono, true, 2160, 1080).SwapEyes);
+    }
 }

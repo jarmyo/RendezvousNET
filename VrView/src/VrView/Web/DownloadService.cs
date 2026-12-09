@@ -24,7 +24,9 @@ public class DownloadService : Service
     private const int ProgressId = 41, DoneIdBase = 1000;
     private const int MaxAttempts = 6, MaxRedirects = 10;
     private readonly object _gate = new();
-    private bool _running;
+    /// <summary>Downloads that run at the same time; more wait in the queue.</summary>
+    public const int MaxParallel = 3;
+    private int _workers;
     private int _lastStartId;
     private PowerManager.WakeLock? _wake;
     private Android.Net.Wifi.WifiManager.WifiLock? _wifi;
@@ -62,17 +64,28 @@ public class DownloadService : Service
         lock (_gate)
         {
             _lastStartId = startId;
-            var note = Progress(null);
+            var note = Progress();
             if (OperatingSystem.IsAndroidVersionAtLeast(29)) StartForeground(ProgressId, note, ForegroundService.TypeDataSync);
             else StartForeground(ProgressId, note);
-            if (!_running)
+            // One worker per waiting download, up to MaxParallel; each takes downloads until the queue is empty.
+            int wanted = Math.Min(MaxParallel, _workers + DownloadCenter.QueuedCount);
+            if (_workers == 0 && wanted > 0) HoldLocks(true);
+            while (_workers < wanted)
             {
-                _running = true;
-                HoldLocks(true);
+                _workers++;
                 Task.Run(Work);
             }
+            if (_workers == 0) Stop();
         }
         return StartCommandResult.NotSticky;
+    }
+
+    /// <summary>Called under <see cref="_gate"/> when no worker is left.</summary>
+    private void Stop()
+    {
+        HoldLocks(false);
+        if (OperatingSystem.IsAndroidVersionAtLeast(24)) StopForeground(StopForegroundFlags.Remove);
+        StopSelfResult(_lastStartId);
     }
 
     public override void OnDestroy()
@@ -91,10 +104,8 @@ public class DownloadService : Service
                 next = DownloadCenter.Next();
                 if (next is null)
                 {
-                    _running = false;
-                    HoldLocks(false);
-                    if (OperatingSystem.IsAndroidVersionAtLeast(24)) StopForeground(StopForegroundFlags.Remove);
-                    StopSelfResult(_lastStartId);
+                    // The last worker to find the queue empty ends the service.
+                    if (--_workers == 0) Stop();
                     return;
                 }
             }
@@ -123,11 +134,17 @@ public class DownloadService : Service
             var tree = Uri.Parse(job.TreeUri)!;
             string rootId = DocumentsContract.GetTreeDocumentId(tree)!;
             var names = FolderScanner.ChildNames(resolver, tree, rootId);
-            job.Name = DownloadNames.Unique(job.Name, names.Contains);
+            job.Name = DownloadNames.Unique(job.Name, n => names.Contains(n) || names.Contains(DownloadNames.PartName(n)));
             part = DocumentsContract.CreateDocument(resolver, DocumentsContract.BuildDocumentUriUsingTree(tree, rootId)!,
                 "application/octet-stream", DownloadNames.PartName(job.Name))
                 ?? throw new IOException(T("The folder does not accept new files"));
-            Fetch(job, part, token);
+            string? served = Fetch(job, part, token);
+            if (served is { Length: > 0 } && Path.HasExtension(served) && !string.Equals(served, job.Name, StringComparison.Ordinal))
+            {
+                // The server named the file (as Chrome would save it): use that name instead of the link's.
+                var others = FolderScanner.ChildNames(resolver, tree, rootId);
+                job.Name = DownloadNames.Unique(served, n => others.Contains(n) || others.Contains(DownloadNames.PartName(n)));
+            }
             var done = DocumentsContract.RenameDocument(resolver, part, job.Name) ?? part;
             job.Location = done.ToString();
             job.State = DownloadState.Done;
@@ -137,9 +154,9 @@ public class DownloadService : Service
             job.State = DownloadState.Cancelled;
             Delete(part);
         }
-        catch (Exception ex) when (ex is IOException or HttpRequestException or Java.Lang.Exception or InvalidOperationException
-                                       or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex)
         {
+            // Any failure, expected or not, must remove the half-written ".part" file from the folder.
             Android.Util.Log.Warn("VrView", $"Download {job.Url}: {ex}");
             job.State = DownloadState.Failed;
             job.Error = ex.Message;
@@ -155,7 +172,8 @@ public class DownloadService : Service
     }
 
     /// <summary>Writes the file into <paramref name="part"/>, picking up where it stopped when the connection drops.</summary>
-    private void Fetch(DownloadJob job, Uri part, CancellationToken token)
+    /// <returns>The file name the server gave (Content-Disposition), if any.</returns>
+    private string? Fetch(DownloadJob job, Uri part, CancellationToken token)
     {
         var headers = AppLinks.DecodeHeaders(job.Headers);
         using var handler = new Xamarin.Android.Net.AndroidMessageHandler
@@ -184,10 +202,12 @@ public class DownloadService : Service
                     throw new InvalidOperationException(T("The site answered with a web page instead of the video (the link expired or needs a login)"));
                 using var output = ContentResolver!.OpenOutputStream(part, resumed ? "wa" : "wt")
                                    ?? throw new IOException(T("The folder does not accept new files"));
-                using var input = response.Content.ReadAsStream(token);
+                using var input = response.Content.ReadAsStreamAsync(token).GetAwaiter().GetResult();
                 Copy(job, input, output, token);
                 if (job.Total > 0 && job.Done < job.Total) throw new IOException(T("The connection was cut"));
-                return;
+                return response.Content.Headers.TryGetValues("Content-Disposition", out var disposition) &&
+                       DownloadNames.FromDisposition(string.Join(", ", disposition)) is { } served
+                    ? DownloadNames.Clean(served) : null;
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or Java.IO.IOException ||
                                        ex is TaskCanceledException && !token.IsCancellationRequested)
@@ -213,7 +233,8 @@ public class DownloadService : Service
             if (Cookies(url) is { Length: > 0 } cookies) request.Headers.TryAddWithoutValidation("Cookie", cookies);
             if (!request.Headers.Contains("Referer") && pageUrl.Length > 0) request.Headers.TryAddWithoutValidation("Referer", pageUrl);
             if (from > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, null);
-            var response = client.Send(request, HttpCompletionOption.ResponseHeadersRead, token);
+            // AndroidMessageHandler has no synchronous Send; this runs on a worker thread, so waiting here is safe.
+            var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).GetAwaiter().GetResult();
             int code = (int)response.StatusCode;
             if (code is >= 300 and < 400 && response.Headers.Location is { } location)
             {
@@ -262,7 +283,7 @@ public class DownloadService : Service
                 windowStart = now;
                 windowBytes = job.Done;
                 DownloadCenter.RaiseChanged();
-                UpdateProgress(job);
+                UpdateProgress();
             }
         }
         output.Flush();
@@ -270,23 +291,40 @@ public class DownloadService : Service
 
     // ---- Notifications ----
 
-    private void UpdateProgress(DownloadJob job)
+    private void UpdateProgress()
     {
+        // Several workers report; one of them updates the shared notification each second.
         long now = SystemClock.UptimeMillis();
-        if (now - _lastNotify < 1000) return;
-        _lastNotify = now;
-        _notifications.Notify(ProgressId, Progress(job));
+        lock (_gate)
+        {
+            if (now - _lastNotify < 1000) return;
+            _lastNotify = now;
+        }
+        _notifications.Notify(ProgressId, Progress());
     }
 
-    private Notification Progress(DownloadJob? job)
+    /// <summary>One notification for all downloads: the running one, or how many run and their total progress.</summary>
+    private Notification Progress()
     {
+        var running = DownloadCenter.All().Where(j => j.State == DownloadState.Running).ToList();
+        int waiting = DownloadCenter.QueuedCount;
         var b = Builder()
             .SetSmallIcon(Android.Resource.Drawable.StatSysDownload)!
-            .SetContentTitle(job?.Name ?? T("Downloads"))!
-            .SetContentText(job is null ? T("Waiting…") : DownloadText.Status(job) + " · " + job.FolderName)!
             .SetOngoing(true)!
             .SetOnlyAlertOnce(true)!;
-        if (job is { Total: > 0 }) b.SetProgress(1000, (int)(job.Fraction * 1000), false);
+        if (running.Count == 1)
+        {
+            var job = running[0];
+            b.SetContentTitle(job.Name)!.SetContentText(DownloadText.Status(job) + " · " + job.FolderName);
+        }
+        else
+        {
+            b.SetContentTitle(running.Count == 0 ? T("Downloads") : F("{0} downloads", running.Count))!
+             .SetContentText(running.Count == 0 ? T("Waiting…") : string.Join(" · ", running.Select(j => DownloadText.Status(j))));
+        }
+        if (waiting > 0) b.SetSubText(F("{0} waiting", waiting));
+        long total = running.All(j => j.Total > 0) ? running.Sum(j => j.Total) : 0;
+        if (running.Count > 0 && total > 0) b.SetProgress(1000, (int)(running.Sum(j => j.Done) * 1000 / total), false);
         else b.SetProgress(0, 0, true);
         return b.Build()!;
     }

@@ -7,7 +7,7 @@ using Uri = Android.Net.Uri;
 namespace VrView;
 
 /// <summary>
-/// The browser's downloads, one at a time, kept while the app runs. They are written straight into a folder
+/// The browser's downloads, several at a time (<see cref="DownloadService.MaxParallel"/>), kept while the app runs. They are written straight into a folder
 /// of the library by <see cref="DownloadService"/>, so the viewer lists them when they are done.
 /// Safe from any thread; <see cref="Changed"/> is raised on the downloading thread.
 /// </summary>
@@ -28,6 +28,12 @@ internal static class DownloadCenter
     public static List<DownloadJob> All()
     {
         lock (Lock) return Jobs.AsEnumerable().Reverse().ToList();
+    }
+
+    /// <summary>Downloads waiting for a free slot.</summary>
+    public static int QueuedCount
+    {
+        get { lock (Lock) return Jobs.Count(j => j.State == DownloadState.Queued); }
     }
 
     public static int ActiveCount

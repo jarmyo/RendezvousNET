@@ -47,6 +47,15 @@ public class BrowserActivity : Activity
     private readonly DetectedMediaList _media = new();
     private readonly Handler _handler = new(Looper.MainLooper!);
     private string _pageUrl = "", _pageTitle = "";
+    /// <summary>
+    /// True from an address typed in the bar until a page loads: a file opened that way has no referring page
+    /// (sending the previous page, as Chrome does not, makes some servers refuse it).
+    /// </summary>
+    private bool _typedNavigation;
+
+    /// <summary>The page to send as the download's referrer.</summary>
+    private string Referrer => _typedNavigation ? "" : _pageUrl;
+
     private bool _resumed;
     private Action? _afterFolder;
     private LinearLayout _root = null!;
@@ -169,7 +178,16 @@ public class BrowserActivity : Activity
         foreach (var b in new[] { _starButton, SmallButton(T("★ Favorites"), (_, _) => ShowFavorites()), _videosButton,
                                   SmallButton(T("🥽 In VR"), (_, _) => OpenInVr()),
                                   SmallButton(T("⋯ More"), (_, _) => MoreMenu()) })
+        {
+            // Five buttons share one row: keep each label on one line and shrink it to fit.
+            b.SetSingleLine(true);
+            b.SetMinWidth(0);
+            b.SetMinimumWidth(0);
+            b.SetPadding(Dp(2), 0, Dp(2), 0);
+            b.SetTextSize(Android.Util.ComplexUnitType.Sp, 12);
+            b.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
             actions.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        }
         root.AddView(actions);
 
         _progress = new ProgressBar(this, null, Android.Resource.Attribute.ProgressBarStyleHorizontal) { Max = 100, Visibility = ViewStates.Gone };
@@ -219,6 +237,7 @@ public class BrowserActivity : Activity
 
     private void Load(string url)
     {
+        _typedNavigation = true;
         _address.Text = url;
         _web.LoadUrl(url);
     }
@@ -420,7 +439,7 @@ public class BrowserActivity : Activity
         if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
             CheckSelfPermission(Manifest.Permission.PostNotifications) != Permission.Granted)
             RequestPermissions([Manifest.Permission.PostNotifications], RequestNotifications); // the progress; it downloads anyway
-        Toast.MakeText(this, WebDownloads.Start(this, _settings, url, _pageUrl, _pageTitle, contentDisposition, mimeType), ToastLength.Long)!.Show();
+        Toast.MakeText(this, WebDownloads.Start(this, _settings, url, Referrer, _pageTitle, contentDisposition, mimeType), ToastLength.Long)!.Show();
     }
 
     /// <summary>The system folder picker, for the folder downloads go to (it joins the library's folders).</summary>
@@ -695,6 +714,7 @@ public class BrowserActivity : Activity
         public override void OnPageFinished(WebView? view, string? url)
         {
             base.OnPageFinished(view, url);
+            a._typedNavigation = false;
             CookieManager.Instance?.Flush(); // the session is kept when the app closes
         }
 

@@ -545,6 +545,8 @@ internal static class Translations
         { "Look at a download to choose it", ("Mira una descarga para elegirla", "Regardez un téléchargement pour le choisir", "Schau auf einen Download, um ihn zu wählen") },
         { "They keep going with the browser closed", ("Siguen aunque cierres el navegador", "Ils continuent même navigateur fermé", "Sie laufen auch bei geschlossenem Browser weiter") },
         { "Waiting…", ("En espera…", "En attente…", "Wartet…") },
+        { "{0} downloads", ("{0} descargas", "{0} téléchargements", "{0} Downloads") },
+        { "{0} waiting", ("{0} en espera", "{0} en attente", "{0} warten") },
         { "Done · {0}", ("Listo · {0}", "Terminé · {0}", "Fertig · {0}") },
         { "Failed: {0}", ("Falló: {0}", "Échec : {0}", "Fehlgeschlagen: {0}") },
         { "Cancelled", ("Cancelada", "Annulé", "Abgebrochen") },

@@ -140,14 +140,7 @@ public static partial class FormatDetector
         else if (h.Stereo is { } s2)
         {
             stereo = s2;
-            projection = s2 switch
-            {
-                StereoMode.SideBySide => aspect == 0 || Near(aspect, 2f, 0.05f) ? Projection.Dome180 : Projection.Flat,
-                StereoMode.TopBottom => aspect == 0 || Near(aspect, 1f, 0.05f) ? Projection.Sphere360
-                                      : Near(aspect, 0.5f, 0.05f) ? Projection.Dome180
-                                      : Projection.Flat,
-                _ => Near(aspect, 2f, 0.03f) ? Projection.Sphere360 : Projection.Flat,
-            };
+            projection = ProjectionForStereo(s2, aspect);
         }
         else
         {
@@ -159,6 +152,30 @@ public static partial class FormatDetector
         }
 
         return new VideoFormat(projection, stereo, stereo != StereoMode.Mono && h.SwapEyes, h.FisheyeFov ?? 190f);
+    }
+
+    /// <summary>
+    /// The format of a video whose packing is known (from an "_LR" tag or an <c>st3d</c> box without a
+    /// projection box) but whose projection is not: decided by the frame's shape. Pass 0 for unknown dimensions.
+    /// </summary>
+    public static VideoFormat FromStereo(StereoMode stereo, bool swapEyes, int width, int height)
+    {
+        float aspect = width > 0 && height > 0 ? (float)width / height : 0f;
+        return new VideoFormat(ProjectionForStereo(stereo, aspect), stereo, stereo != StereoMode.Mono && swapEyes);
+    }
+
+    private static Projection ProjectionForStereo(StereoMode stereo, float aspect)
+    {
+        static bool Near(float a, float target, float tol) => a > 0 && Math.Abs(a - target) <= target * tol;
+        return stereo switch
+        {
+            // Two square eyes side by side (2:1) is 180°; wider frames are flat 3D.
+            StereoMode.SideBySide => aspect == 0 || Near(aspect, 2f, 0.05f) ? Projection.Dome180 : Projection.Flat,
+            StereoMode.TopBottom => aspect == 0 || Near(aspect, 1f, 0.05f) ? Projection.Sphere360
+                                  : Near(aspect, 0.5f, 0.05f) ? Projection.Dome180
+                                  : Projection.Flat,
+            _ => Near(aspect, 2f, 0.03f) ? Projection.Sphere360 : Projection.Flat,
+        };
     }
 
     /// <summary>True when the file name carries any explicit layout tag.</summary>

@@ -9,9 +9,15 @@ namespace VrView;
 internal static class LibraryQuery
 {
     /// <summary>The format a video would play with (its own, its folder's, or worked out from its name).</summary>
-    public static VideoFormat FormatOf(VideoStore store, MediaItem item, VideoState st) =>
-        FormatResolver.Resolve(new FormatInputs(st.FormatOverride, st.Profile, store.GetFolder(item), store.Profiles(item),
-            item.Name, 0, 0, null)).Format;
+    public static VideoFormat FormatOf(VideoStore store, MediaItem item, VideoState st) => Choice(store, item, st).Format;
+
+    /// <summary>The format choice, using the frame size and file metadata once they were read (<see cref="LibraryMeta"/>).</summary>
+    public static FormatChoice Choice(VideoStore store, MediaItem item, VideoState st)
+    {
+        var facts = item.IsRemote ? null : LibraryMeta.Get(item.Location);
+        return FormatResolver.Resolve(new FormatInputs(st.FormatOverride, st.Profile, store.GetFolder(item), store.Profiles(item),
+            item.Name, facts?.Width ?? 0, facts?.Height ?? 0, facts?.Metadata));
+    }
 
     /// <param name="progress">How far each video was watched (0..1); for the "progress" order.</param>
     public static List<(MediaItem Item, VideoState State)> Apply(IEnumerable<MediaItem> items, int filter, int sort,

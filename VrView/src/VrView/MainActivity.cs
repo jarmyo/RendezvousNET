@@ -621,8 +621,7 @@ internal sealed class VideoListAdapter : BaseAdapter<MediaItem>
 
         var item = _items[position];
         var state = _store.Get(item);
-        var choice = FormatResolver.Resolve(new FormatInputs(state.FormatOverride, state.Profile, _store.GetFolder(item),
-            _store.Profiles(item), item.Name, 0, 0, null));
+        var choice = LibraryQuery.Choice(_store, item, state);
         _thumbs.Request(item, choice.Format);
         picture.SetImageBitmap(_thumbs.Get(item.Location));
         // The same short format label as the library in the headset.

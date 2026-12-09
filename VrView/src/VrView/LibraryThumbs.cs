@@ -13,7 +13,7 @@ namespace VrView;
 /// </summary>
 internal sealed class LibraryThumbs(Context context)
 {
-    private readonly ConcurrentDictionary<string, (Bitmap? Bitmap, long DurationMs)> _memory = new();
+    private readonly ConcurrentDictionary<string, (Bitmap? Bitmap, long DurationMs, string FormatKey)> _memory = new();
     private readonly ConcurrentDictionary<string, byte> _pending = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _dir = System.IO.Path.Combine(context.CacheDir!.AbsolutePath, "library");
@@ -29,9 +29,13 @@ internal sealed class LibraryThumbs(Context context)
     {
         // Web videos would be downloaded just for a picture.
         if (item.IsRemote) return;
-        if (_memory.ContainsKey(item.Location) || !_pending.TryAdd(item.Location, 0)) return;
+        // A thumbnail is cropped for its format: when the format changes (say, once the file's metadata was read), redo it.
+        if (_memory.TryGetValue(item.Location, out var known) && known.FormatKey == KeyOf(format)) return;
+        if (!_pending.TryAdd(item.Location, 0)) return;
         _ = Task.Run(() => LoadAsync(item.Location, format));
     }
+
+    private static string KeyOf(VideoFormat format) => format.WithoutTuning().Serialize();
 
     private async Task LoadAsync(string location, VideoFormat format)
     {
@@ -39,11 +43,13 @@ internal sealed class LibraryThumbs(Context context)
         try
         {
             Directory.CreateDirectory(_dir);
+            // Frame size and metadata first: the list may show another format once they are known.
+            LibraryMeta.Read(context, location);
             string key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(location + "|" + format.WithoutTuning().Serialize())));
             var cached = Directory.EnumerateFiles(_dir, key + "_*.jpg").FirstOrDefault();
             if (cached is not null && long.TryParse(System.IO.Path.GetFileNameWithoutExtension(cached).Split('_')[1], out long d))
             {
-                _memory[location] = (BitmapFactory.DecodeFile(cached), d);
+                _memory[location] = (BitmapFactory.DecodeFile(cached), d, KeyOf(format));
             }
             else
             {
@@ -60,14 +66,14 @@ internal sealed class LibraryThumbs(Context context)
                     using var file = File.Create(System.IO.Path.Combine(_dir, $"{key}_{duration}.jpg"));
                     thumb.Compress(Bitmap.CompressFormat.Jpeg!, 80, file);
                 }
-                _memory[location] = (thumb, duration);
+                _memory[location] = (thumb, duration, KeyOf(format));
             }
             Version++;
             Changed?.Invoke();
         }
         catch (Exception ex) when (ex is Java.Lang.Exception or IOException or ArgumentException)
         {
-            _memory[location] = (null, 0);
+            _memory[location] = (null, 0, KeyOf(format));
             Android.Util.Log.Warn("VrView", $"Library thumbnail failed: {ex.Message}");
         }
         finally
