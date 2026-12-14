@@ -227,6 +227,9 @@ public class BrowserActivity : Activity
         s.BuiltInZoomControls = true;
         s.DisplayZoomControls = false;
         s.AllowFileAccess = false;
+        // New windows come to Chrome.OnCreateWindow (to be checked), and scripts cannot open them unasked.
+        s.SetSupportMultipleWindows(true);
+        s.JavaScriptCanOpenWindowsAutomatically = false;
         var cookies = CookieManager.Instance!;
         cookies.SetAcceptCookie(true);
         cookies.SetAcceptThirdPartyCookies(_web, true);
@@ -678,8 +681,10 @@ public class BrowserActivity : Activity
     {
         public override WebResourceResponse? ShouldInterceptRequest(WebView? view, IWebResourceRequest? request)
         {
-            // Only watched, never changed: the page loads exactly as in any browser.
-            if (request?.Url?.ToString() is { } url) a.OnRequest(url);
+            if (request?.Url?.ToString() is not { } url) return null;
+            // Ad networks get an empty answer (their scripts open pop-unders); the rest loads as in any browser.
+            if (PageGuard.Intercept(url) is { } empty) return empty;
+            a.OnRequest(url);
             return null;
         }
 
@@ -689,6 +694,11 @@ public class BrowserActivity : Activity
             if (url is null) return false;
             // App links (intent:, market:, …) are not opened inside the browser.
             if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return true;
+            switch (PageGuard.Decide(request!, a._pageUrl))
+            {
+                case LinkDecision.Block: a.RunOnUiThread(() => a.Blocked(url)); return true;
+                case LinkDecision.Ask: a.RunOnUiThread(() => a.AskOtherSite(url)); return true;
+            }
             // A link straight to a video: offer it instead of opening the bare file.
             if (request!.IsForMainFrame && MediaSniffer.Classify(url) is not null)
             {
@@ -731,11 +741,34 @@ public class BrowserActivity : Activity
         }
     }
 
+    private long _lastBlockedNotice;
+
+    /// <summary>A tapped link to another site (ad banners are links too): opens it only if the user says so.</summary>
+    private void AskOtherSite(string url) =>
+        new AlertDialog.Builder(this)
+            .SetTitle(F("Open another site: {0}?", PageGuard.HostOf(url)))!
+            .SetMessage(T("Ads on these pages are links to other sites."))!
+            .SetPositiveButton(T("Open"), (_, _) => _web.LoadUrl(url))!
+            .SetNegativeButton(T("Stay here"), (_, _) => { })!
+            .Show();
+
+    /// <summary>Says an ad was stopped (at most every few seconds: a page may try many times).</summary>
+    private void Blocked(string url)
+    {
+        long now = Android.OS.SystemClock.UptimeMillis();
+        if (now - _lastBlockedNotice < 4000) return;
+        _lastBlockedNotice = now;
+        Toast.MakeText(this, F("Blocked: an ad tried to open {0}", PageGuard.HostOf(url)), ToastLength.Short)!.Show();
+    }
+
     private sealed class Chrome(BrowserActivity a) : WebChromeClient
     {
         public override void OnPermissionRequest(PermissionRequest? request) => request?.Deny();
         public override void OnProgressChanged(WebView? view, int newProgress) => a.OnProgress(newProgress);
         public override void OnReceivedTitle(WebView? view, string? title) => a.OnTitle(title);
+
+        public override bool OnCreateWindow(WebView? view, bool isDialog, bool isUserGesture, Android.OS.Message? resultMsg) =>
+            PageGuard.OnCreateWindow(a, resultMsg, isUserGesture, a._pageUrl, url => a.Load(url), a.Blocked);
     }
 
     private sealed class Downloads(BrowserActivity a) : Java.Lang.Object, IDownloadListener

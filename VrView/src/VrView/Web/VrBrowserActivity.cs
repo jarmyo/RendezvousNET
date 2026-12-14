@@ -559,6 +559,9 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         s.BuiltInZoomControls = true;
         s.DisplayZoomControls = false;
         s.AllowFileAccess = false;
+        // New windows come to Chrome.OnCreateWindow (to be checked), and scripts cannot open them unasked.
+        s.SetSupportMultipleWindows(true);
+        s.JavaScriptCanOpenWindowsAutomatically = false;
         var cookies = CookieManager.Instance!;
         cookies.SetAcceptCookie(true);
         cookies.SetAcceptThirdPartyCookies(web, true);
@@ -817,9 +820,19 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     // ---- Messages of the page ----
 
     /// <summary>Shows an alert or confirm of the page in the viewer (Android's own dialog would not be seen).</summary>
-    private void ShowDialog(string? message, Android.Webkit.JsResult result, bool asks)
+    /// <summary>A tapped (or looked-at) link to another site: opens only after "OK" (ad banners are links too).</summary>
+    private string? _otherSite;
+
+    private void AskOtherSite(string url)
+    {
+        ShowDialog(F("Open another site: {0}?", PageGuard.HostOf(url)) + "\n" + T("Ads on these pages are links to other sites."), null, asks: true);
+        _otherSite = url;
+    }
+
+    private void ShowDialog(string? message, Android.Webkit.JsResult? result, bool asks)
     {
         _dialog?.Cancel();
+        _otherSite = null;
         _dialog = result;
         _dialogText = message ?? "";
         _dialogAsks = asks;
@@ -833,6 +846,11 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         var dialog = _dialog;
         _dialog = null;
         if (ok) dialog?.Confirm(); else dialog?.Cancel();
+        if (_otherSite is { } site)
+        {
+            _otherSite = null;
+            if (ok) _web.Web.LoadUrl(site);
+        }
         if (_pane == BrowserPane.Dialog) _pane = BrowserPane.Bar;
     }
 
@@ -1471,7 +1489,10 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     {
         public override WebResourceResponse? ShouldInterceptRequest(WebView? view, IWebResourceRequest? request)
         {
-            if (request?.Url?.ToString() is { } url) a.OnRequest(url);
+            if (request?.Url?.ToString() is not { } url) return null;
+            // Ad networks get an empty answer (their scripts open pop-unders and take over clicks).
+            if (PageGuard.Intercept(url) is { } empty) return empty;
+            a.OnRequest(url);
             return null;
         }
 
@@ -1479,7 +1500,13 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         {
             string? url = request?.Url?.ToString();
             // App links (intent:, market:, …) would leave the headset.
-            return url is null || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+            if (url is null || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return true;
+            switch (PageGuard.Decide(request!, a._pageUrl))
+            {
+                case LinkDecision.Block: a.RunOnUiThread(() => a.Blocked(url)); return true;
+                case LinkDecision.Ask: a.RunOnUiThread(() => a.AskOtherSite(url)); return true;
+                default: return false;
+            }
         }
 
         public override void OnPageStarted(WebView? view, string? url, Bitmap? favicon)
@@ -1538,9 +1565,23 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         }
     }
 
+    private long _lastBlockedNotice;
+
+    /// <summary>Says, in the headset, an ad was stopped (at most every few seconds).</summary>
+    private void Blocked(string url)
+    {
+        long now = SystemClock.UptimeMillis();
+        if (now - _lastBlockedNotice < 4000) return;
+        _lastBlockedNotice = now;
+        Notify(F("Blocked: an ad tried to open {0}", PageGuard.HostOf(url)));
+    }
+
     private sealed class Chrome(VrBrowserActivity a) : WebChromeClient
     {
         public override void OnPermissionRequest(PermissionRequest? request) => request?.Deny();
+
+        public override bool OnCreateWindow(WebView? view, bool isDialog, bool isUserGesture, Android.OS.Message? resultMsg) =>
+            PageGuard.OnCreateWindow(a, resultMsg, isUserGesture, a._pageUrl, url => a.Load(url), a.Blocked);
 
         public override void OnProgressChanged(WebView? view, int newProgress)
         {
