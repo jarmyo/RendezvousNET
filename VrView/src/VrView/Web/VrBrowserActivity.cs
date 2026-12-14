@@ -173,12 +173,6 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         "var v=vrvVideo();if(v&&isFinite(v.duration))v.currentTime=v.duration*" +
         fraction.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) + ";})()";
 
-    /// <summary>Plays another file of the same video in the page's player, from the same moment.</summary>
-    private static string QualityJs(string url) => "(function(){" + FindVideoJs +
-        "var v=vrvVideo();if(!v)return;var t=v.currentTime,p=!v.paused;" +
-        "var f=function(){v.removeEventListener('loadedmetadata',f);try{v.currentTime=t;}catch(e){}if(p)v.play();};" +
-        "v.addEventListener('loadedmetadata',f);v.src=" + JsonSerializer.Serialize(url) + ";v.load();})()";
-
     private const string PlayPauseJs = "(function(){" + FindVideoJs +
         "var v=vrvVideo();if(v){if(v.paused)v.play();else v.pause();}})()";
 
@@ -219,6 +213,8 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     // VR fullscreen
     private bool _fullscreen, _barVisible = true, _bigScreen, _playing;
     private long _positionMs, _durationMs;
+    private string _lastVideoState = "";
+    private long _lastLoggedPosition = -1;
     private string _videoSrc = "";
     /// <summary>Opened from the player: "🎬 Video viewer" goes back to it.</summary>
     private bool _fromPlayer;
@@ -530,8 +526,16 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         {
             long.TryParse(parts[3], out _positionMs);
             long.TryParse(parts[4], out _durationMs);
+            if (parts[5] != _videoSrc) Android.Util.Log.Info("VrView.Web", $"Video source: {parts[5]}");
             _videoSrc = parts[5];
         }
+        if (s != _lastVideoState && (_positionMs / 5000 != _lastLoggedPosition / 5000 || !s.StartsWith(_lastVideoState.Split('|')[0])))
+        {
+            // Every few seconds: playing, size and position, to tell a black picture from a stalled video.
+            Android.Util.Log.Info("VrView.Web", $"Video: playing={parts[0]} size={(parts.Length > 2 ? parts[1] + "x" + parts[2] : "?")} at={_positionMs / 1000}s of {_durationMs / 1000}s");
+            _lastLoggedPosition = _positionMs;
+        }
+        _lastVideoState = s;
         if (parts.Length >= 3 && int.TryParse(parts[1], out int w) && int.TryParse(parts[2], out int h) && w > 0 && h > 0 &&
             (w != _videoWidth || h != _videoHeight))
         {
@@ -889,13 +893,17 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
                 ScanPage(); // links added by the page after it loaded
                 break;
             case MenuAction.WebQuality:
-                if (VideoQuality.Options(_media.Items, _videoSrc) is var qualities && arg >= 0 && arg < qualities.Count)
-                {
-                    web.EvaluateJavascript(QualityJs(qualities[arg].Url), null);
-                    _videoSrc = qualities[arg].Url;
-                    Notify(F("Quality: {0}", qualities[arg].Label));
-                }
                 _pane = BrowserPane.Bar;
+                if (VideoQuality.Options(_media.Items, _videoSrc) is var qualities && arg >= 0 && arg < qualities.Count &&
+                    _media.Items.FirstOrDefault(m => m.Url == qualities[arg].Url) is { } chosenFile)
+                {
+                    // In VrView's player, from the same moment: the site's own player puts its stream back when its
+                    // source is changed, and the player decodes big VR files the page cannot show.
+                    long at = _positionMs;
+                    ExitFullscreen();
+                    OpenInPlayer(chosenFile, at);
+                    return;
+                }
                 break;
             case MenuAction.RecenterAim:
                 _pane = BrowserPane.Bar;
@@ -1008,7 +1016,8 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     }
 
     /// <summary>Plays the video found on the page in VrView's own player (seeking, bookmarks, format editor).</summary>
-    private void OpenInPlayer(DetectedMedia? media)
+    /// <param name="startMs">Where to start (ms), or -1 for where it was left.</param>
+    private void OpenInPlayer(DetectedMedia? media, long startMs = -1)
     {
         if (media is null || !media.CanPlay) return;
         var bookmarks = _settings.Bookmarks;
@@ -1026,7 +1035,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         }
         _web.Web.EvaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})", null);
         CookieManager.Instance?.Flush();
-        ViewerLink.Play(this, [item], 0);
+        ViewerLink.Play(this, [item], 0, startMs);
     }
 
     // ---- VR fullscreen ----
@@ -1196,6 +1205,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         if (code is Keycode.VolumeUp or Keycode.VolumeDown or Keycode.VolumeMute) return base.DispatchKeyEvent(e);
         bool down = e.Action == KeyEventActions.Down && e.RepeatCount == 0;
         if (TypeFromKeyboard(e)) return true;
+        if (down && ShortcutKey(code)) return true;
         switch (code)
         {
             case Keycode.Back:
@@ -1237,6 +1247,25 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     /// A physical keyboard types where the VR keyboard writes (and opens it on a text field of the page).
     /// Controller buttons do not type: they still click, go back and so on.
     /// </summary>
+    /// <summary>
+    /// Keyboard / remote shortcuts (when not typing): in fullscreen 0–9 jump to 0–90 % of the video (as on
+    /// YouTube) or, in the quality list, 1–9 pick a quality; Q opens the qualities; V goes back to the viewer.
+    /// </summary>
+    private bool ShortcutKey(Keycode code)
+    {
+        int digit = code >= Keycode.Num0 && code <= Keycode.Num9 ? code - Keycode.Num0
+            : code >= Keycode.Numpad0 && code <= Keycode.Numpad9 ? code - Keycode.Numpad0 : -1;
+        if (_fullscreen && digit >= 0)
+        {
+            if (_pane == BrowserPane.Qualities) { if (digit > 0) HandleAction(MenuAction.WebQuality, digit - 1); }
+            else HandleAction(MenuAction.WebSeek, 0, digit / 10f);
+            return true;
+        }
+        if (_fullscreen && code == Keycode.Q) { HandleAction(MenuAction.WebQualities, 0); return true; }
+        if (code == Keycode.V) { HandleAction(MenuAction.WebViewer, 0); return true; }
+        return false;
+    }
+
     private bool TypeFromKeyboard(KeyEvent e)
     {
         bool typing = _pane == BrowserPane.Keyboard || (!_fullscreen && _field.Typable);

@@ -205,6 +205,9 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         if (hasFocus) HideSystemUi();
     }
 
+    /// <summary>Start of the first video asked by the browser (ms), or -1.</summary>
+    private long _startAtMs = -1;
+
     private List<MediaItem> ReadItems(Intent? intent, out int start)
     {
         start = 0;
@@ -225,6 +228,7 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
             for (int i = 0; i < locations.Length; i++)
                 if (At(headers, i) is { } h) _webHeaders[locations[i]] = AppLinks.DecodeHeaders(h);
             start = intent.GetIntExtra(AppLinks.ExtraStart, 0);
+            _startAtMs = intent.GetLongExtra(AppLinks.ExtraStartMs, -1);
         }
         else if (intent.Data is { } uri && Application.Context.ContentResolver is { } resolver)
         {
@@ -241,17 +245,9 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
     private IDictionary<string, string> WebHeadersFor(MediaItem item)
     {
         if (_webHeaders.TryGetValue(item.Location, out var sent)) return sent;
-        var headers = new Dictionary<string, string>();
-        try
-        {
-            if (Android.Webkit.WebSettings.GetDefaultUserAgent(this) is { Length: > 0 } agent) headers["User-Agent"] = agent;
-        }
-        catch (Java.Lang.Exception)
-        {
-            // No WebView installed: the player's own agent.
-        }
-        if (!string.IsNullOrEmpty(item.PageUrl)) headers["Referer"] = item.PageUrl;
-        return headers;
+        // Opened again later ("Continue", the browser's "Video viewer"): the browser's saved session (cookies),
+        // its agent and the page, as when it was opened from the page. Sites send a login page without them.
+        return WebHeaders.For(this, item.Location, item.PageUrl);
     }
 
     private void HideSystemUi()
@@ -371,6 +367,7 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
 
         _settings.LastVideoUri = item.Location;
         _settings.LastVideoName = item.Name;
+        _settings.LastVideoWeb = (item.PageUrl, item.StateKey);
         _state = _store.Get(item);
         _stateItem = item;
         // "Recent" in the library, and no longer "new".
@@ -436,8 +433,22 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         int generation = ++_openGeneration;
         if (item.IsRemote)
         {
-            // Web videos: nothing to read from a file (metadata, subtitles next to it).
+            // Web videos: no subtitles or file facts, but the VR metadata is read from the file's boxes over
+            // the network (180° side-by-side sites write it), so the format is right without a name tag.
             _facts = MediaFacts.Empty;
+            var headers = WebHeadersFor(item);
+            Task.Run(() =>
+            {
+                var web = MediaInfoReader.ReadSpherical(this, item.Location, headers);
+                if (web is null) return;
+                RunOnUiThread(() =>
+                {
+                    if (generation != _openGeneration) return;
+                    _spherical = web;
+                    RefreshFormat();
+                    RefreshUi();
+                });
+            });
             return;
         }
         Task.Run(() =>
@@ -472,6 +483,12 @@ public partial class PlayerActivity : Activity, VrRenderer.IHost
         _consecutiveErrors = 0;
         OnVideoSize(mp.VideoWidth, mp.VideoHeight);
         long resume = StartPositionPastCuts(MediaUtil.ResumePosition(_state.PositionMs, mp.Duration), mp.Duration);
+        if (_startAtMs >= 0)
+        {
+            // Opened from the browser at a given moment (another quality of the video it was playing).
+            resume = Math.Min(_startAtMs, Math.Max(0, mp.Duration - 1000));
+            _startAtMs = -1;
+        }
         if (resume > 0) mp.SeekTo(resume, MediaPlayerSeekMode.Closest);
         _lastTickPosition = resume;
         NoteSeek();

@@ -264,7 +264,7 @@ public static partial class Windows
         }
         e.AddRange(Row(0.82f, 0.95f, 0.65f, 0.97f, Btn(MenuAction.Back, T("← Back"))));
         e.Add(Close(aspect, width));
-        return new UiWindow(WindowKind.Browser, T("Video quality"), T("The video keeps playing from the same moment"), aspect, e) { Width = width };
+        return new UiWindow(WindowKind.Browser, T("Video quality"), T("Opens in VrView's player, from the same moment"), aspect, e) { Width = width };
     }
 
     private static UiWindow BrowserFormats(BrowserUiModel m)

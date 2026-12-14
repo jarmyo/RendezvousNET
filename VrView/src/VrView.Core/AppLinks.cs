@@ -11,6 +11,8 @@ public static class AppLinks
     public const string ExtraNames = "vrview.names";
     public const string ExtraSizes = "vrview.sizes";
     public const string ExtraStart = "vrview.start";
+    /// <summary>Where to start the first video, in ms (a web video opened at the moment the browser was at).</summary>
+    public const string ExtraStartMs = "vrview.startMs";
     public const string ExtraPages = "vrview.pages";
     public const string ExtraKeys = "vrview.keys";
     /// <summary>HTTP headers of each video (cookies, agent, referrer), see <see cref="EncodeHeaders"/>.</summary>

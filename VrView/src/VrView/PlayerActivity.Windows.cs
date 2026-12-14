@@ -992,7 +992,7 @@ public partial class PlayerActivity
             if (idx != _playlist.CurrentIndex) { SaveCurrentPosition(); _playlist.JumpTo(idx); OpenCurrent(); }
             return;
         }
-        PlayItems([new MediaItem(uri, _settings.LastVideoName ?? T("video"))], 0);
+        PlayItems([_settings.LastVideo(T("video"))!], 0);
     }
 
     // ---- Info ----

@@ -291,7 +291,7 @@ public class MainActivity : Activity
         string? uri = _settings.LastVideoUri;
         if (uri is null) { _resumeButton.Visibility = ViewStates.Gone; return; }
         string name = _settings.LastVideoName ?? T("last video");
-        var state = _store.Get(new MediaItem(uri, name));
+        var state = _store.Get(_settings.LastVideo(name)!);
         name = System.IO.Path.GetFileNameWithoutExtension(name[(name.LastIndexOf('/') + 1)..]);
         _resumeButton.Text = "▶ " + (state.PositionMs > 0
             ? F("Continue: {0} ({1})", name, MediaUtil.FormatTime(state.PositionMs))
@@ -590,7 +590,7 @@ public class MainActivity : Activity
         if (uri is null) return;
         int idx = _items.FindIndex(i => i.Location == uri);
         if (idx >= 0) { Play(idx); return; }
-        var single = new List<MediaItem> { new(uri, _settings.LastVideoName ?? T("video")) };
+        var single = new List<MediaItem> { _settings.LastVideo(T("video"))! };
         StartActivity(PlayerActivity.CreateIntent(this, single, 0));
     }
 }

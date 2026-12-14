@@ -28,8 +28,10 @@ internal sealed record MediaFacts(
 internal static class MediaInfoReader
 {
     /// <summary>Spherical metadata of the file (stereo mode, projection, embedded mesh), or null.</summary>
-    public static SphericalInfo? ReadSpherical(Context context, string location)
+    /// <param name="webHeaders">For a web video: the cookies, agent and referrer the site needs.</param>
+    public static SphericalInfo? ReadSpherical(Context context, string location, IDictionary<string, string>? webHeaders = null)
     {
+        if (location.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return ReadWebSpherical(location, webHeaders);
         try
         {
             using var pfd = context.ContentResolver!.OpenFileDescriptor(Uri.Parse(location)!, "r");
@@ -40,6 +42,34 @@ internal static class MediaInfoReader
         }
         catch (Exception ex) when (ex is Java.Lang.Exception or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The spherical metadata of a web MP4, read with range requests (only its boxes, never the video), so a
+    /// 180° side-by-side video from a site is shown as such. Null for streams (HLS), servers without ranges
+    /// or anything that goes wrong.
+    /// </summary>
+    private static SphericalInfo? ReadWebSpherical(string url, IDictionary<string, string>? headers)
+    {
+        if (MediaSniffer.Classify(url, null) is not StreamKind.File) return null;
+        try
+        {
+            using var handler = new Xamarin.Android.Net.AndroidMessageHandler
+            {
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                ReadTimeout = TimeSpan.FromSeconds(15),
+            };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            using var stream = new HttpRangeStream(client, url,
+                (headers ?? new Dictionary<string, string>()).ToDictionary(h => h.Key, h => h.Value));
+            return SphericalMetadata.Read(stream);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or Java.Lang.Exception
+                                       or InvalidOperationException)
+        {
+            Android.Util.Log.Info("VrView", "Web video metadata: " + ex.Message);
             return null;
         }
     }

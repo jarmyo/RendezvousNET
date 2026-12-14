@@ -324,7 +324,7 @@ internal static class Translations
         { "🎬 Video viewer", ("🎬 Visor de videos", "🎬 Lecteur vidéo", "🎬 Video-Viewer") },
         { "Quality: {0}", ("Calidad: {0}", "Qualité : {0}", "Qualität: {0}") },
         { "Video quality", ("Calidad del video", "Qualité de la vidéo", "Videoqualität") },
-        { "The video keeps playing from the same moment", ("El video sigue desde el mismo momento", "La vidéo reprend au même moment", "Das Video läuft an derselben Stelle weiter") },
+        { "Opens in VrView's player, from the same moment", ("Se abre en el reproductor de VrView, desde el mismo momento", "S'ouvre dans le lecteur de VrView, au même moment", "Öffnet sich im VrView-Player an derselben Stelle") },
         { "look at the new center and hold still · Y on the gamepad or R recenters at once", ("mira el nuevo centro y quédate quieto · el botón Y del control o la tecla R recentran al instante", "regardez le nouveau centre et restez immobile · le bouton Y de la manette ou la touche R recentrent aussitôt", "neue Mitte ansehen und stillhalten · Y am Controller oder Taste R zentriert sofort") },
         { "Look at what should be straight ahead", ("Mira lo que debe quedar al frente", "Regardez ce qui doit être droit devant", "Schau auf das, was vorne sein soll") },
         { "Center set", ("Centro fijado", "Centre réglé", "Mitte festgelegt") },

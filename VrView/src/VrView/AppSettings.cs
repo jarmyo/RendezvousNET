@@ -33,6 +33,18 @@ internal sealed class AppSettings
         set => Edit(e => e.PutString("lastVideoName", value));
     }
 
+    /// <summary>The last video's page and state key (web videos keep their position under it).</summary>
+    public (string? Page, string? Key) LastVideoWeb
+    {
+        get => (_prefs.GetString("lastVideoPage", null), _prefs.GetString("lastVideoKey", null));
+        set => Edit(e => e.PutString("lastVideoPage", value.Page).PutString("lastVideoKey", value.Key));
+    }
+
+    /// <summary>The last video as an item to play again (with its page and key, so a web video resumes).</summary>
+    public MediaItem? LastVideo(string fallbackName) => LastVideoUri is { } uri
+        ? new MediaItem(uri, LastVideoName ?? fallbackName, 0, LastVideoWeb.Page, LastVideoWeb.Key)
+        : null;
+
     /// <summary>Filter and order of the phone's list (indexes of LibraryModel.FilterLabels / SortLabels).</summary>
     public int ListFilter
     {
