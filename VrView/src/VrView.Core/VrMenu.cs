@@ -46,6 +46,8 @@ public enum MenuAction
     WebDownloadConfirm, WebDownloadWatch,
     // VR browser: saved logins (Fill / Delete: Arg = index), and the offer to save what was typed
     WebLogins, WebLoginFill, WebLoginDelete, WebLoginSaveTyped, WebLoginSaveYes, WebLoginSaveNo,
+    // VR browser: back to the video viewer; the fullscreen video's timeline; its qualities (Quality: Arg = index)
+    WebViewer, WebSeek, WebQualities, WebQuality,
     // Opens the web browser from the player
     OpenBrowser,
     // Deleting the playing video (from its confirmation window)

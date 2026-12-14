@@ -129,7 +129,7 @@ public partial class PlayerActivity
             case MenuAction.OpenBrowser:
                 // The browser in the headset, or the phone's one when the viewer is off.
                 CloseWindow(all: true);
-                StartActivity(_settings.StereoView ? VrBrowserActivity.CreateIntent(this) : BrowserActivity.CreateIntent(this));
+                StartActivity(_settings.StereoView ? VrBrowserActivity.CreateIntent(this, fromPlayer: true) : BrowserActivity.CreateIntent(this));
                 return;
             case MenuAction.Exit:
                 // In the headset the list is out of sight: ask first. A touch is deliberate.

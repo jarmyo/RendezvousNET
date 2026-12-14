@@ -1,7 +1,7 @@
 namespace VrView.Core;
 
 /// <summary>What the VR browser's window shows.</summary>
-public enum BrowserPane { Bar, Sites, Formats, Keyboard, Options, Dialog, Videos, Downloads, DownloadAsk, Logins, LoginSave }
+public enum BrowserPane { Bar, Sites, Formats, Keyboard, Options, Dialog, Videos, Downloads, DownloadAsk, Logins, LoginSave, Qualities }
 
 /// <summary>Where the VR keyboard writes: the focused field of the page, or the browser's address.</summary>
 public enum KeyboardTarget { Page, Address }
@@ -50,7 +50,11 @@ public sealed record BrowserUiModel(
     bool AskCanWatch = false,
     IReadOnlyList<string>? LoginUsers = null,
     string Site = "",
-    string SaveUser = "")
+    string SaveUser = "",
+    long PositionMs = 0,
+    long DurationMs = 0,
+    IReadOnlyList<VideoQualityOption>? Qualities = null,
+    string QualityUrl = "")
 {
     public const int SitesPerPage = 8;
     public const int MediaPerPage = 5;
@@ -95,6 +99,7 @@ public static partial class Windows
         BrowserPane.DownloadAsk => BrowserDownloadAsk(m),
         BrowserPane.Logins => BrowserLogins(m),
         BrowserPane.LoginSave => BrowserLoginSave(m),
+        BrowserPane.Qualities => BrowserQualities(m),
         _ => m.Fullscreen ? BrowserFullscreenBar(m) : BrowserBar(m),
     };
 
@@ -108,7 +113,7 @@ public static partial class Windows
             Btn(MenuAction.WebReload, "⟳"),
             Btn(MenuAction.WebAddress, T("🔍 Address")),
             Btn(MenuAction.WebKeyboard, T("⌨ Keyboard")),
-            Btn(MenuAction.Recenter, T("Recenter"))));
+            Btn(MenuAction.RecenterAim, T("Recenter with your head"))));
         e.AddRange(Row(0.51f, 0.71f, 0.02f, 0.98f,
             Btn(MenuAction.WebScrollUp, T("▲ Up"), repeat: true), Btn(MenuAction.WebScrollDown, T("▼ Down"), repeat: true),
             Btn(MenuAction.WebZoomOut, "−"), Btn(MenuAction.WebZoomIn, "＋"),
@@ -121,7 +126,7 @@ public static partial class Windows
             Btn(MenuAction.WebDownloads, active > 0 ? F("⬇ Downloads ({0})", active) : T("⬇ Downloads")) with { Active = active > 0 },
             Btn(MenuAction.WebLogins, T("🔑 Login")) with { Active = (m.LoginUsers?.Count ?? 0) > 0 },
             Btn(MenuAction.WebPhone, T("📱 Phone screen")),
-            Btn(MenuAction.Exit, T("← Leave the web"))));
+            Btn(MenuAction.WebViewer, T("🎬 Video viewer"))));
         string sub = m.Progress < 100 ? F("Loading… {0}%", m.Progress) + "   ·   " + m.Url : m.Url;
         if (m.Downloads?.FirstOrDefault(d => d.State == DownloadState.Running) is { } running)
             sub = "⬇ " + DownloadText.Status(running) + "   ·   " + sub;
@@ -197,24 +202,56 @@ public static partial class Windows
 
     private static UiWindow BrowserFullscreenBar(BrowserUiModel m)
     {
-        const float aspect = 3.6f, width = 2.2f;
-        var e = new List<UiElement>();
-        e.AddRange(Row(0.36f, 0.64f, 0.03f, 0.97f,
+        const float aspect = 3.0f, width = 2.2f;
+        var e = new List<UiElement>
+        {
+            // The video's timeline: look at a point (or touch it) to jump there.
+            new(UiKind.Seek, MenuAction.WebSeek, new UiRect(0.04f, 0.28f, 0.96f, 0.38f))
+            {
+                Value = m.DurationMs > 0 ? Math.Clamp((float)m.PositionMs / m.DurationMs, 0f, 1f) : 0f,
+                Enabled = m.DurationMs > 0,
+            },
+        };
+        e.AddRange(Row(0.44f, 0.66f, 0.03f, 0.97f,
             Btn(MenuAction.WebBack10, "◀◀ 10 s", repeat: true),
             Btn(MenuAction.WebPlayPause, m.Playing ? T("II Pause") : T("▶ Play")),
             Btn(MenuAction.WebFwd10, "10 s ▶▶", repeat: true),
-            Btn(MenuAction.Recenter, T("Recenter")),
+            Btn(MenuAction.RecenterAim, T("Recenter with your head")),
             new UiElement(UiKind.Toggle, MenuAction.WebBigScreen, default)
             {
                 Text = T("Big screen"), Active = m.BigScreen, Enabled = m.Format.Projection == Projection.Flat,
             }));
-        e.AddRange(Row(0.69f, 0.95f, 0.03f, 0.97f,
+        var qualities = m.Qualities ?? [];
+        string quality = qualities.FirstOrDefault(q => q.Url == m.QualityUrl)?.Label ?? T("auto");
+        e.AddRange(Row(0.72f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.WebFormats, F("Format: {0}", m.Format.ShortLabel)),
+            Btn(MenuAction.WebQualities, F("Quality: {0}", quality)) with { Enabled = qualities.Count > 0 },
             Btn(MenuAction.WebVideos, T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
             Btn(MenuAction.WebExitFullscreen, T("✕ Exit fullscreen"))));
         e.Add(Close(aspect, width));
+        string times = m.DurationMs > 0
+            ? $"{MediaUtil.FormatTime(m.PositionMs)} / {MediaUtil.FormatTime(m.DurationMs)}   ·   " : "";
         return new UiWindow(WindowKind.Browser, m.Title.Length > 0 ? m.Title : T("VR browser"),
-            T("Tap to show or hide this bar"), aspect, e) { Width = width };
+            times + T("Tap to show or hide this bar"), aspect, e) { Width = width };
+    }
+
+    /// <summary>The qualities of the fullscreen video the page offers (its MP4 files), to switch without leaving it.</summary>
+    private static UiWindow BrowserQualities(BrowserUiModel m)
+    {
+        const float aspect = 2.2f, width = 2.2f;
+        var options = m.Qualities ?? [];
+        var e = new List<UiElement>();
+        const int perRow = 4;
+        for (int row = 0; row * perRow < options.Count && row < 3; row++)
+        {
+            var tiles = Enumerable.Range(row * perRow, Math.Min(perRow, options.Count - row * perRow))
+                .Select(i => Tile(MenuAction.WebQuality, options[i].Label, i, options[i].Url == m.QualityUrl)).ToArray();
+            float right = 0.03f + (0.94f + 0.012f) * tiles.Length / perRow - 0.012f;
+            e.AddRange(Row(0.2f + row * 0.19f, 0.35f + row * 0.19f, 0.03f, right, tiles));
+        }
+        e.AddRange(Row(0.82f, 0.95f, 0.65f, 0.97f, Btn(MenuAction.Back, T("← Back"))));
+        e.Add(Close(aspect, width));
+        return new UiWindow(WindowKind.Browser, T("Video quality"), T("The video keeps playing from the same moment"), aspect, e) { Width = width };
     }
 
     private static UiWindow BrowserFormats(BrowserUiModel m)

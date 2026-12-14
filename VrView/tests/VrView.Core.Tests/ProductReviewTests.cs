@@ -11,7 +11,8 @@ public class ProductReviewTests
     public void Player_bar_has_recenter_and_bookmark_jumps_and_keeps_exit_one_window_away()
     {
         var bar = Windows.Build(WindowsTests.State(WindowKind.Player));
-        Assert.Contains(MenuAction.Recenter, Actions(bar));
+        // Recentering is done with the head (look at the new front and hold still).
+        Assert.Contains(MenuAction.RecenterAim, Actions(bar));
         Assert.Contains(MenuAction.SpotPrev, Actions(bar));
         Assert.Contains(MenuAction.SpotNext, Actions(bar));
         Assert.DoesNotContain(MenuAction.Exit, Actions(bar));

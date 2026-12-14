@@ -67,7 +67,7 @@ public static partial class Windows
         e.AddRange(Row(0.71f, 0.95f, 0.03f, 0.97f,
             Open(WindowKind.Spots, s.Spots.Spots.Length > 0 ? F("🔖 Bookmarks ({0})", s.Spots.Spots.Length) : T("🔖 Bookmarks")),
             Open(WindowKind.Format, T("🎞 Format")), Open(WindowKind.Library, T("📚 Library")),
-            Btn(MenuAction.Recenter, T("⟲ Recenter")),
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter with your head")),
             Btn(MenuAction.VolDown, "🔉 −", repeat: true), Btn(MenuAction.VolUp, "🔊 +", repeat: true),
             Btn(MenuAction.EditMode, T("✂ Edit")), Open(WindowKind.More, T("⋯ More"))));
         e.Add(Close(aspect, width));
@@ -159,7 +159,7 @@ public static partial class Windows
             Open(WindowKind.Cuts, m.Cuts.Length > 0 ? F("Cuts ({0})", m.Cuts.Length) : T("Cuts")),
             SkipToggle(m),
             Open(WindowKind.Format, T("🎞 Format")), Open(WindowKind.Library, T("📚 Library")),
-            Btn(MenuAction.Recenter, T("⟲ Recenter")),
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter with your head")),
             Btn(MenuAction.EditMode, T("✓ Finish editing")) with { Active = true },
             Open(WindowKind.More, T("⋯ More"))));
         e.Add(Close(aspect, width));

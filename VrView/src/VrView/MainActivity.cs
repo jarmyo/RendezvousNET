@@ -39,9 +39,32 @@ public class MainActivity : Activity
     private TipJar _tipJar = null!;
     private int _trashVersion, _downloadsSeen;
 
+    private const string ExtraResumeLast = "vrview.resumeLast";
+    /// <summary>Asked to play the last video as soon as the folder is read (from the VR browser).</summary>
+    private bool _resumePending;
+
+    /// <summary>Opens the list and plays the last video: the VR browser's "🎬 Video viewer".</summary>
+    public static Intent ResumeIntent(Context context)
+    {
+        var intent = new Intent(context, typeof(MainActivity));
+        intent.AddFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop);
+        intent.PutExtra(ExtraResumeLast, true);
+        return intent;
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent?.GetBooleanExtra(ExtraResumeLast, false) != true) return;
+        // The list is usually already read; otherwise it plays once it is.
+        if (_progress.Visibility != ViewStates.Visible && _all.Count > 0) Resume();
+        else _resumePending = true;
+    }
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        _resumePending = Intent?.GetBooleanExtra(ExtraResumeLast, false) == true;
         AppLanguage.Apply(this);
         _settings = new AppSettings(this);
         _store = new VideoStore(this, _settings);
@@ -356,6 +379,11 @@ public class MainActivity : Activity
                 _all.Clear();
                 if (found is not null) _all.AddRange(found);
                 ApplyView();
+                if (_resumePending)
+                {
+                    _resumePending = false;
+                    Resume();
+                }
                 if (error is not null) ShowEmpty(F("Could not read the folder: {0}", error));
                 else if (_all.Count == 0)
                     ShowEmpty(recursive ? T("No videos in this folder.")

@@ -32,6 +32,7 @@ namespace VrView;
 public class VrBrowserActivity : Activity, VrRenderer.IHost
 {
     private const string ExtraUrl = "vrview.url";
+    private const string ExtraFromPlayer = "vrview.fromPlayer";
     private const string HomeUrl = "https://www.google.com";
     private const int TickMs = 500;
     /// <summary>How often the element under the reticle is looked up, for the click by looking.</summary>
@@ -157,8 +158,20 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         "(function(){var s=document.getElementById('vrview-fs');if(s)s.remove();" +
         "document.querySelectorAll('[data-vrview-fs]').forEach(function(e){e.removeAttribute('data-vrview-fs');});})()";
 
+    // "playing|width|height|position ms|duration ms|source": the bar's timeline and the quality in use.
     private const string StateJs = "(function(){" + FindVideoJs +
-        "var v=vrvVideo();if(!v)return '-1';return (v.paused?'0':'1')+'x'+(v.videoWidth||0)+'x'+(v.videoHeight||0);})()";
+        "var v=vrvVideo();if(!v)return '-1';return [v.paused?0:1,v.videoWidth||0,v.videoHeight||0," +
+        "Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0,v.currentSrc||''].join('|');})()";
+
+    private static string SeekToJs(float fraction) => "(function(){" + FindVideoJs +
+        "var v=vrvVideo();if(v&&isFinite(v.duration))v.currentTime=v.duration*" +
+        fraction.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) + ";})()";
+
+    /// <summary>Plays another file of the same video in the page's player, from the same moment.</summary>
+    private static string QualityJs(string url) => "(function(){" + FindVideoJs +
+        "var v=vrvVideo();if(!v)return;var t=v.currentTime,p=!v.paused;" +
+        "var f=function(){v.removeEventListener('loadedmetadata',f);try{v.currentTime=t;}catch(e){}if(p)v.play();};" +
+        "v.addEventListener('loadedmetadata',f);v.src=" + JsonSerializer.Serialize(url) + ";v.load();})()";
 
     private const string PlayPauseJs = "(function(){" + FindVideoJs +
         "var v=vrvVideo();if(v){if(v.paused)v.play();else v.pause();}})()";
@@ -199,6 +212,10 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
 
     // VR fullscreen
     private bool _fullscreen, _barVisible = true, _bigScreen, _playing;
+    private long _positionMs, _durationMs;
+    private string _videoSrc = "";
+    /// <summary>Opened from the player: "🎬 Video viewer" goes back to it.</summary>
+    private bool _fromPlayer;
     private VideoFormat _format = VideoFormat.Default;
     private int _videoWidth, _videoHeight;
     private WebChromeClient.ICustomViewCallback? _customCallback;
@@ -232,10 +249,11 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     private long _downTime;
     private bool _dragging;
 
-    public static Intent CreateIntent(Context context, string? url = null)
+    public static Intent CreateIntent(Context context, string? url = null, bool fromPlayer = false)
     {
         var intent = new Intent(context, typeof(VrBrowserActivity));
         if (url is not null) intent.PutExtra(ExtraUrl, url);
+        if (fromPlayer) intent.PutExtra(ExtraFromPlayer, true);
         return intent;
     }
 
@@ -279,6 +297,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         _ready = true;
 
         if (!_tracker.IsAvailable) _settings.StereoView = false;
+        _fromPlayer = Intent?.GetBooleanExtra(ExtraFromPlayer, false) == true;
         string url = Intent?.GetStringExtra(ExtraUrl) ?? _settings.LastWebUrl ?? _settings.Bookmarks.Sites.FirstOrDefault()?.Url ?? HomeUrl;
         Load(url);
         RefreshWindow();
@@ -287,6 +306,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);
+        if (intent is not null) _fromPlayer = intent.GetBooleanExtra(ExtraFromPlayer, false);
         if (intent?.GetStringExtra(ExtraUrl) is { Length: > 0 } url)
         {
             ExitFullscreen();
@@ -388,7 +408,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         _web.Attach(surfaceTexture);
     });
 
-    public void OnMenuAction(MenuAction action, float fraction, int arg) => RunOnUiThread(() => HandleAction(action, arg));
+    public void OnMenuAction(MenuAction action, float fraction, int arg) => RunOnUiThread(() => HandleAction(action, arg, fraction));
 
     public void OnMenuRequested() => RunOnUiThread(() =>
     {
@@ -400,9 +420,14 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
 
     public void OnHorizonCaptured(float pitch, float roll, float yaw) { }
 
-    public void OnCenterCaptured() { }
+    public void OnCenterCaptured() => RunOnUiThread(() => { _barVisible = true; Notify(T("Center set")); RefreshWindow(); });
 
-    public void OnCaptureCancelled(bool centering) { }
+    public void OnCaptureCancelled(bool centering) => RunOnUiThread(() =>
+    {
+        _barVisible = true;
+        Notify(centering ? T("Recentering canceled") : T("Horizon adjustment canceled"));
+        RefreshWindow();
+    });
 
     // ---- Rendering state ----
 
@@ -435,7 +460,9 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             DownloadFolder: _downloadFolder,
             AskName: _ask?.Name ?? "", AskDetail: _ask?.Detail ?? "", AskCanWatch: _ask?.Media is { CanPlay: true },
             LoginUsers: _logins.Select(l => l.User).ToList(), Site: LoginList.SiteOf(_pageUrl),
-            SaveUser: _offerLogin?.User ?? "");
+            SaveUser: _offerLogin?.User ?? "",
+            PositionMs: _positionMs, DurationMs: _durationMs,
+            Qualities: _fullscreen ? VideoQuality.Options(_media.Items, _videoSrc) : null, QualityUrl: _videoSrc);
     }
 
     private void RefreshWindow()
@@ -491,9 +518,15 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     private void OnVideoState(string? result)
     {
         string s = Unquote(result);
-        var parts = s.Split('x');
+        var parts = s.Split('|', 6);
         _playing = parts[0] == "1";
-        if (parts.Length == 3 && int.TryParse(parts[1], out int w) && int.TryParse(parts[2], out int h) && w > 0 && h > 0 &&
+        if (parts.Length == 6)
+        {
+            long.TryParse(parts[3], out _positionMs);
+            long.TryParse(parts[4], out _durationMs);
+            _videoSrc = parts[5];
+        }
+        if (parts.Length >= 3 && int.TryParse(parts[1], out int w) && int.TryParse(parts[2], out int h) && w > 0 && h > 0 &&
             (w != _videoWidth || h != _videoHeight))
         {
             // The real size arrived after the start of the video (or the stream changed quality).
@@ -769,7 +802,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
 
     // ---- Actions ----
 
-    private void HandleAction(MenuAction action, int arg)
+    private void HandleAction(MenuAction action, int arg, float fraction = 0f)
     {
         _lastActionAt = SystemClock.UptimeMillis();
         var web = _web.Web;
@@ -815,6 +848,31 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
             case MenuAction.WebBigScreen: _bigScreen = !_bigScreen; PushConfig(); break;
             case MenuAction.WebPlayPause: web.EvaluateJavascript(PlayPauseJs, null); _playing = !_playing; break;
             case MenuAction.WebBack10: web.EvaluateJavascript(SeekJs(-10), null); break;
+            case MenuAction.WebSeek:
+                web.EvaluateJavascript(SeekToJs(fraction), null);
+                _positionMs = (long)(fraction * _durationMs);
+                break;
+            case MenuAction.WebQualities: _pane = BrowserPane.Qualities; break;
+            case MenuAction.WebQuality:
+                if (VideoQuality.Options(_media.Items, _videoSrc) is var qualities && arg >= 0 && arg < qualities.Count)
+                {
+                    web.EvaluateJavascript(QualityJs(qualities[arg].Url), null);
+                    _videoSrc = qualities[arg].Url;
+                    Notify(F("Quality: {0}", qualities[arg].Label));
+                }
+                _pane = BrowserPane.Bar;
+                break;
+            case MenuAction.RecenterAim:
+                _pane = BrowserPane.Bar;
+                _barVisible = false;
+                _glView.QueueEvent(() => _renderer.StartCenterCapture());
+                if (!_settings.StereoView) Notify(T("Point the phone at what should be in front and hold still"), longer: true);
+                break;
+            case MenuAction.WebViewer:
+                // Back to watching videos: the player this browser was opened from, or the last video.
+                if (!_fromPlayer) StartActivity(MainActivity.ResumeIntent(this));
+                Finish();
+                return;
             case MenuAction.WebFwd10: web.EvaluateJavascript(SeekJs(10), null); break;
             case MenuAction.WebPlayer: OpenInPlayer(_media.Playable.FirstOrDefault(m => m.CanPlay)); break;
             case MenuAction.WebVideos: _pane = BrowserPane.Videos; break;

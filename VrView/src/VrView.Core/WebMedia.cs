@@ -258,3 +258,63 @@ public static class WebAddress
 internal sealed partial class WebBookmarksJson : JsonSerializerContext
 {
 }
+
+/// <summary>One quality of a web video: its label ("1080p", "1080p AV1") and file.</summary>
+public sealed record VideoQualityOption(string Label, int Height, string Url);
+
+/// <summary>Finds the qualities a page offers for its video from the names of its video files.</summary>
+public static partial class VideoQuality
+{
+    // "1080p", "720p60", "_2160.", "-480-", "4k"
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<![0-9])(?<h>144|240|360|480|540|720|1080|1440|2160|2880|4320)(?:p(?:[0-9]{2})?)?(?![0-9])|(?<![0-9a-z])(?<k>[2468])k(?![0-9a-z])",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex HeightToken();
+
+    /// <summary>The picture height a file name says (1080 for "x-1080p.mp4"), or 0.</summary>
+    public static int HeightOf(string url)
+    {
+        string name = MediaSniffer.FileName(url);
+        int best = 0;
+        foreach (System.Text.RegularExpressions.Match m in HeightToken().Matches(name))
+        {
+            int h = m.Groups["h"].Success ? int.Parse(m.Groups["h"].Value)
+                : m.Groups["k"].Value switch { "2" => 1440, "4" => 2160, "6" => 2880, _ => 4320 };
+            best = Math.Max(best, h);
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// The video files of the page with a quality in their name, best first; one per label. Streams (HLS)
+    /// already switch quality by themselves, so only files are offered.
+    /// </summary>
+    /// <param name="playing">The address the page's player uses now: when known, only files of that same video
+    /// (same name but the quality) are offered, not the previews of other videos on the page.</param>
+    public static List<VideoQualityOption> Options(IEnumerable<DetectedMedia> media, string? playing = null)
+    {
+        var list = new List<VideoQualityOption>();
+        string? stem = string.IsNullOrEmpty(playing) || HeightOf(playing) == 0 ? null : Stem(playing);
+        foreach (var m in media)
+        {
+            if (m.Kind != StreamKind.File) continue;
+            if (stem is not null && Stem(m.Url) != stem) continue;
+            int h = HeightOf(m.Url);
+            if (h == 0) continue;
+            string name = m.FileName.ToLowerInvariant();
+            string label = h + "p" + (name.Contains("av1") ? " AV1" : name.Contains("hevc") || name.Contains("h265") ? " HEVC" : "");
+            if (list.Any(o => o.Label == label)) continue;
+            list.Add(new VideoQualityOption(label, h, m.Url));
+        }
+        return list.OrderByDescending(o => o.Height).ThenBy(o => o.Label.Length).ToList();
+    }
+
+    /// <summary>The file name without its quality and codec words: the same for every quality of a video.</summary>
+    public static string Stem(string url)
+    {
+        string name = Path.GetFileNameWithoutExtension(MediaSniffer.FileName(url)).ToLowerInvariant();
+        name = HeightToken().Replace(name, "");
+        foreach (var codec in new[] { "av1", "hevc", "h264", "h265", "x264", "x265" }) name = name.Replace(codec, "");
+        return new string(name.Where(char.IsLetterOrDigit).ToArray());
+    }
+}
+
