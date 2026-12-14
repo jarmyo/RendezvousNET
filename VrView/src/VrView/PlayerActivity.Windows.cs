@@ -389,14 +389,22 @@ public partial class PlayerActivity
     {
         if (Current is not { } item) return;
         if (_prepared && _player.IsPlaying) _player.Pause();
-        _deleteModel = VideoTrash.Options(this, item);
+        _deleteModel = VideoTrash.Options(this, item) with { SizeBytes = Math.Max(0, item.SizeBytes), FolderBytes = FolderBytes(item) };
         OpenWindow(WindowKind.Delete, source);
+    }
+
+    /// <summary>All the videos of the folder the video is in (from the library when it is open on that folder).</summary>
+    private long FolderBytes(MediaItem item)
+    {
+        var all = _library is { } lib && lib.Items.Any(i => i.Location == item.Location) ? lib.Items : _playlist.Items;
+        return all.Where(i => !i.IsRemote).Sum(i => Math.Max(0, i.SizeBytes));
     }
 
     /// <summary>Deletes the playing video (to the trash or for good); once it is gone, plays the next one.</summary>
     private void DeleteCurrentVideo(bool toTrash)
     {
         if (Current is not { } item) return;
+        long size = Math.Max(0, item.SizeBytes), left = Math.Max(0, FolderBytes(item) - size);
         CloseWindow(all: true);
         if (_prepared && _player.IsPlaying) _player.Pause();
         Action deleted = () =>
@@ -409,6 +417,11 @@ public partial class PlayerActivity
             int index = Math.Min(_playlist.CurrentIndex, rest.Count - 1);
             _playlist = new Playlist(rest, index, _settings.Shuffle, _settings.Repeat);
             OpenCurrent();
+            // How much space it gave back (the trash frees it only once it empties, after 30 days).
+            if (size > 0)
+                Notify(toTrash
+                    ? F("{0} moved to the trash (freed when it empties) · the folder now has {1}", DownloadText.Size(size), DownloadText.Size(left))
+                    : F("{0} freed · the folder now has {1}", DownloadText.Size(size), DownloadText.Size(left)), longer: true);
         };
         Action<string> notify = text => Notify(text);
         if (toTrash) VideoTrash.ToTrash(this, item, notify, deleted);
@@ -956,7 +969,7 @@ public partial class PlayerActivity
         }).ToArray();
         return new LibraryModel(lib.Names, Math.Max(0, lib.Folder), lib.Filter, lib.Sort, lib.Page, pages, lib.View.Count,
             entries, _settings.LastVideoName, _playlist.Shuffle, _playlist.Repeat, lib.Loading, _libThumbs.Version,
-            _settings.IncludeSubfolders, lib.FolderPage, lib.Summary);
+            _settings.IncludeSubfolders, lib.FolderPage, lib.Summary, lib.Items.Where(i => !i.IsRemote).Sum(i => Math.Max(0, i.SizeBytes)));
     }
 
     private void PlayFromLibrary(int slot)

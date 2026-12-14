@@ -105,28 +105,41 @@ public static partial class Windows
 
     private static UiWindow BrowserBar(BrowserUiModel m)
     {
-        const float aspect = 3.3f, width = 2.4f;
+        // Icons with short captions: a smaller bar that hides less of the page.
+        const float aspect = 3.3f, width = 1.9f;
         var e = new List<UiElement>();
         e.AddRange(Row(0.27f, 0.47f, 0.02f, 0.98f,
-            Btn(MenuAction.WebBack, T("◀ Back")) with { Enabled = m.CanGoBack },
-            Btn(MenuAction.WebForward, T("Forward ▶")) with { Enabled = m.CanGoForward },
-            Btn(MenuAction.WebReload, "⟳"),
-            Btn(MenuAction.WebAddress, T("🔍 Address")),
-            Btn(MenuAction.WebKeyboard, T("⌨ Keyboard")),
-            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Detail = T("with your head") }));
+            Btn(MenuAction.WebBack, T("◀ Back")) with { Enabled = m.CanGoBack, Icon = UiIcon.Back },
+            Btn(MenuAction.WebForward, T("Forward ▶")) with { Enabled = m.CanGoForward, Icon = UiIcon.Forward },
+            Btn(MenuAction.WebReload, "⟳") with { Icon = UiIcon.Reload },
+            Btn(MenuAction.WebAddress, T("🔍 Address")) with { Icon = UiIcon.Search, Detail = T("Address") },
+            Btn(MenuAction.WebKeyboard, T("⌨ Keyboard")) with { Icon = UiIcon.Keyboard, Detail = T("Keyboard") },
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Icon = UiIcon.Recenter, Detail = T("Recenter (head)") }));
         e.AddRange(Row(0.51f, 0.71f, 0.02f, 0.98f,
-            Btn(MenuAction.WebScrollUp, T("▲ Up"), repeat: true), Btn(MenuAction.WebScrollDown, T("▼ Down"), repeat: true),
-            Btn(MenuAction.WebZoomOut, "−"), Btn(MenuAction.WebZoomIn, "＋"),
-            Btn(MenuAction.WebSites, T("★ Favorites")),
-            Btn(MenuAction.WebStar, m.SiteSaved ? T("★ Site") : T("☆ Site"))));
+            Btn(MenuAction.WebScrollUp, T("▲ Up"), repeat: true) with { Icon = UiIcon.ScrollUp },
+            Btn(MenuAction.WebScrollDown, T("▼ Down"), repeat: true) with { Icon = UiIcon.ScrollDown },
+            Btn(MenuAction.WebZoomOut, "−") with { Icon = UiIcon.ZoomOut },
+            Btn(MenuAction.WebZoomIn, "＋") with { Icon = UiIcon.ZoomIn },
+            Btn(MenuAction.WebSites, T("★ Favorites")) with { Icon = UiIcon.Star, Detail = T("Favorites") },
+            Btn(MenuAction.WebStar, m.SiteSaved ? T("★ Site") : T("☆ Site")) with
+            {
+                Icon = UiIcon.Star, Active = m.SiteSaved, Detail = m.SiteSaved ? T("Saved") : T("Save site"),
+            }));
         int active = m.ActiveDownloads;
         e.AddRange(Row(0.75f, 0.95f, 0.02f, 0.98f,
-            Btn(MenuAction.WebFullscreen, T("⛶ Video in VR")),
-            Btn(MenuAction.WebVideos, m.VideoCount > 0 ? F("🎬 Videos ({0})", m.VideoCount) : T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
-            Btn(MenuAction.WebDownloads, active > 0 ? F("⬇ Downloads ({0})", active) : T("⬇ Downloads")) with { Active = active > 0 },
-            Btn(MenuAction.WebLogins, T("🔑 Login")) with { Active = (m.LoginUsers?.Count ?? 0) > 0 },
-            Btn(MenuAction.WebPhone, T("📱 Phone screen")),
-            Btn(MenuAction.WebViewer, T("🎬 Video viewer"))));
+            Btn(MenuAction.WebFullscreen, T("⛶ Video in VR")) with { Icon = UiIcon.Fullscreen, Detail = T("Video in VR") },
+            Btn(MenuAction.WebVideos, m.VideoCount > 0 ? F("🎬 Videos ({0})", m.VideoCount) : T("🎬 Videos")) with
+            {
+                Enabled = m.VideoCount > 0, Icon = UiIcon.Videos,
+                Detail = m.VideoCount > 0 ? T("Videos") + " " + m.VideoCount : T("Videos"),
+            },
+            Btn(MenuAction.WebDownloads, active > 0 ? F("⬇ Downloads ({0})", active) : T("⬇ Downloads")) with
+            {
+                Active = active > 0, Icon = UiIcon.Download, Detail = active > 0 ? T("Downloads") + " " + active : T("Downloads"),
+            },
+            Btn(MenuAction.WebLogins, T("🔑 Login")) with { Active = (m.LoginUsers?.Count ?? 0) > 0, Icon = UiIcon.Key, Detail = T("Login") },
+            Btn(MenuAction.WebPhone, T("📱 Phone screen")) with { Icon = UiIcon.Phone, Detail = T("Phone") },
+            Btn(MenuAction.WebViewer, T("🎬 Video viewer")) with { Icon = UiIcon.Viewer, Detail = T("Video viewer") }));
         string sub = m.Progress < 100 ? F("Loading… {0}%", m.Progress) + "   ·   " + m.Url : m.Url;
         if (m.Downloads?.FirstOrDefault(d => d.State == DownloadState.Running) is { } running)
             sub = "⬇ " + DownloadText.Status(running) + "   ·   " + sub;
@@ -202,7 +215,7 @@ public static partial class Windows
 
     private static UiWindow BrowserFullscreenBar(BrowserUiModel m)
     {
-        const float aspect = 3.0f, width = 2.2f;
+        const float aspect = 3.0f, width = 1.8f;
         var e = new List<UiElement>
         {
             // The video's timeline: look at a point (or touch it) to jump there.
@@ -213,10 +226,10 @@ public static partial class Windows
             },
         };
         e.AddRange(Row(0.44f, 0.66f, 0.03f, 0.97f,
-            Btn(MenuAction.WebBack10, "◀◀ 10 s", repeat: true),
-            Btn(MenuAction.WebPlayPause, m.Playing ? T("II Pause") : T("▶ Play")),
-            Btn(MenuAction.WebFwd10, "10 s ▶▶", repeat: true),
-            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Detail = T("with your head") },
+            Btn(MenuAction.WebBack10, "◀◀ 10 s", repeat: true) with { Icon = UiIcon.Back10 },
+            Btn(MenuAction.WebPlayPause, m.Playing ? T("II Pause") : T("▶ Play")) with { Icon = m.Playing ? UiIcon.Pause : UiIcon.Play },
+            Btn(MenuAction.WebFwd10, "10 s ▶▶", repeat: true) with { Icon = UiIcon.Fwd10 },
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Icon = UiIcon.Recenter, Detail = T("Recenter (head)") },
             new UiElement(UiKind.Toggle, MenuAction.WebBigScreen, default)
             {
                 Text = T("Big screen"), Active = m.BigScreen, Enabled = m.Format.Projection == Projection.Flat,
@@ -225,9 +238,9 @@ public static partial class Windows
         string quality = qualities.FirstOrDefault(q => q.Url == m.QualityUrl)?.Label ?? T("auto");
         e.AddRange(Row(0.72f, 0.95f, 0.03f, 0.97f,
             Btn(MenuAction.WebFormats, F("Format: {0}", m.Format.ShortLabel)),
-            Btn(MenuAction.WebQualities, F("Quality: {0}", quality)) with { Enabled = qualities.Count > 0 },
-            Btn(MenuAction.WebVideos, T("🎬 Videos")) with { Enabled = m.VideoCount > 0 },
-            Btn(MenuAction.WebExitFullscreen, T("✕ Exit fullscreen"))));
+            Btn(MenuAction.WebQualities, F("Quality: {0}", quality)) with { Enabled = qualities.Count > 0, Icon = UiIcon.Quality, Detail = F("Quality: {0}", quality) },
+            Btn(MenuAction.WebVideos, T("🎬 Videos")) with { Enabled = m.VideoCount > 0, Icon = UiIcon.Videos, Detail = T("Videos") },
+            Btn(MenuAction.WebExitFullscreen, T("✕ Exit fullscreen")) with { Icon = UiIcon.ExitFullscreen, Detail = T("Exit fullscreen") }));
         e.Add(Close(aspect, width));
         string times = m.DurationMs > 0
             ? $"{MediaUtil.FormatTime(m.PositionMs)} / {MediaUtil.FormatTime(m.DurationMs)}   ·   " : "";

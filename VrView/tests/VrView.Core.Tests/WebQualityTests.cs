@@ -29,8 +29,8 @@ public class WebQualityTests
         };
         var options = VideoQuality.Options(media, "https://cdn/19160577-720p.mp4");
         Assert.Equal(["2160p", "1080p", "1080p AV1", "720p"], options.Select(o => o.Label));
-        // Without knowing what plays (a stream in the page), every file with a quality is offered.
-        Assert.Equal(5, VideoQuality.Options(media, "blob:https://site/abc").Count);
+        // Playing from a stream: the files of the video with the most qualities, not the other video's preview.
+        Assert.Equal(["2160p", "1080p", "1080p AV1", "720p"], VideoQuality.Options(media, "blob:https://site/abc").Select(o => o.Label));
     }
 
     [Fact]

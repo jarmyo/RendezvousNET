@@ -54,7 +54,8 @@ public static partial class Windows
     private static UiWindow Player(UiState s)
     {
         var p = s.Player;
-        const float aspect = 3.2f, width = 2.2f;
+        // Icons instead of words keep the buttons readable on a smaller panel.
+        const float aspect = 2.8f, width = 1.75f;
         var e = new List<UiElement>
         {
             new(UiKind.Seek, MenuAction.Seek, new UiRect(0.04f, 0.25f, 0.96f, 0.35f))
@@ -65,11 +66,18 @@ public static partial class Windows
         };
         e.AddRange(Row(0.41f, 0.65f, 0.03f, 0.97f, TransportRow(p)));
         e.AddRange(Row(0.71f, 0.95f, 0.03f, 0.97f,
-            Open(WindowKind.Spots, s.Spots.Spots.Length > 0 ? F("🔖 Bookmarks ({0})", s.Spots.Spots.Length) : T("🔖 Bookmarks")),
-            Open(WindowKind.Format, T("🎞 Format")), Open(WindowKind.Library, T("📚 Library")),
-            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Detail = T("with your head") },
-            Btn(MenuAction.VolDown, "🔉 −", repeat: true), Btn(MenuAction.VolUp, "🔊 +", repeat: true),
-            Btn(MenuAction.EditMode, T("✂ Edit")), Open(WindowKind.More, T("⋯ More"))));
+            Open(WindowKind.Spots, T("🔖 Bookmarks")) with
+            {
+                Icon = UiIcon.Bookmarks,
+                Detail = s.Spots.Spots.Length > 0 ? F("Bookmarks ({0})", s.Spots.Spots.Length) : T("Bookmarks"),
+            },
+            Open(WindowKind.Format, T("🎞 Format")) with { Icon = UiIcon.Format, Detail = T("Format") },
+            Open(WindowKind.Library, T("📚 Library")) with { Icon = UiIcon.Library, Detail = T("Library") },
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Icon = UiIcon.Recenter, Detail = T("Recenter (head)") },
+            Btn(MenuAction.VolDown, "🔉 −", repeat: true) with { Icon = UiIcon.VolumeDown },
+            Btn(MenuAction.VolUp, "🔊 +", repeat: true) with { Icon = UiIcon.VolumeUp },
+            Btn(MenuAction.EditMode, T("✂ Edit")) with { Icon = UiIcon.Edit, Detail = T("Edit") },
+            Open(WindowKind.More, T("⋯ More")) with { Icon = UiIcon.More, Detail = T("More") }));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Player, p.Title, PlayerSubtitle(s, p), aspect, e) { Width = width };
     }
@@ -77,10 +85,14 @@ public static partial class Windows
     /// <summary>The same transport buttons, in the same order, in the headset and on the touch screen.</summary>
     public static UiElement[] TransportRow(PlayerStatus p) =>
     [
-        Btn(MenuAction.Prev, T("|◀ Previous")), Btn(MenuAction.Back10, "◀◀ 10 s", repeat: true),
-        Btn(MenuAction.PlayPause, p.Playing ? T("II Pause") : T("▶ Play")), Btn(MenuAction.Fwd10, "10 s ▶▶", repeat: true),
-        Btn(MenuAction.Next, T("Next ▶|")),
-        Btn(MenuAction.SpotPrev, T("◀ Bookmark")), Btn(MenuAction.SpotAdd, T("＋ Bookmark")), Btn(MenuAction.SpotNext, T("Bookmark ▶")),
+        Btn(MenuAction.Prev, T("|◀ Previous")) with { Icon = UiIcon.Previous },
+        Btn(MenuAction.Back10, "◀◀ 10 s", repeat: true) with { Icon = UiIcon.Back10 },
+        Btn(MenuAction.PlayPause, p.Playing ? T("II Pause") : T("▶ Play")) with { Icon = p.Playing ? UiIcon.Pause : UiIcon.Play },
+        Btn(MenuAction.Fwd10, "10 s ▶▶", repeat: true) with { Icon = UiIcon.Fwd10 },
+        Btn(MenuAction.Next, T("Next ▶|")) with { Icon = UiIcon.Next },
+        Btn(MenuAction.SpotPrev, T("◀ Bookmark")) with { Icon = UiIcon.BookmarkPrev },
+        Btn(MenuAction.SpotAdd, T("＋ Bookmark")) with { Icon = UiIcon.BookmarkAdd },
+        Btn(MenuAction.SpotNext, T("Bookmark ▶")) with { Icon = UiIcon.BookmarkNext },
     ];
 
     /// <summary>Time left (what matters in a headset), format, place in the list; the sensor only when it has a problem.</summary>
@@ -151,23 +163,25 @@ public static partial class Windows
             },
         };
         e.AddRange(Row(0.41f, 0.65f, 0.03f, 0.97f,
-            Btn(MenuAction.Back10, "◀◀ 10 s", repeat: true), Btn(MenuAction.Back1, "◀ 1 s", repeat: true),
-            Btn(MenuAction.PlayPause, p.Playing ? T("II Pause") : T("▶ Play")),
-            Btn(MenuAction.Fwd1, "1 s ▶", repeat: true), Btn(MenuAction.Fwd10, "10 s ▶▶", repeat: true),
+            Btn(MenuAction.Back10, "◀◀ 10 s", repeat: true) with { Icon = UiIcon.Back10 }, Btn(MenuAction.Back1, "◀ 1 s", repeat: true),
+            Btn(MenuAction.PlayPause, p.Playing ? T("II Pause") : T("▶ Play")) with { Icon = p.Playing ? UiIcon.Pause : UiIcon.Play },
+            Btn(MenuAction.Fwd1, "1 s ▶", repeat: true), Btn(MenuAction.Fwd10, "10 s ▶▶", repeat: true) with { Icon = UiIcon.Fwd10 },
             CutMarkButton(m), Btn(MenuAction.CutPrev, T("◀ Cut")), Btn(MenuAction.CutNext, T("Cut ▶"))));
         e.AddRange(Row(0.71f, 0.95f, 0.03f, 0.97f,
             Open(WindowKind.Cuts, m.Cuts.Length > 0 ? F("Cuts ({0})", m.Cuts.Length) : T("Cuts")),
             SkipToggle(m),
-            Open(WindowKind.Format, T("🎞 Format")), Open(WindowKind.Library, T("📚 Library")),
-            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Detail = T("with your head") },
+            Open(WindowKind.Format, T("🎞 Format")) with { Icon = UiIcon.Format, Detail = T("Format") },
+            Open(WindowKind.Library, T("📚 Library")) with { Icon = UiIcon.Library, Detail = T("Library") },
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Icon = UiIcon.Recenter, Detail = T("Recenter (head)") },
             Btn(MenuAction.EditMode, T("✓ Finish editing")) with { Active = true },
-            Open(WindowKind.More, T("⋯ More"))));
+            Open(WindowKind.More, T("⋯ More")) with { Icon = UiIcon.More, Detail = T("More") }));
         e.Add(Close(aspect, width));
         return new UiWindow(WindowKind.Player, F("✂ Editing · {0}", p.Title), EditSubtitle(p, m), aspect, e) { Width = width };
     }
 
     private static UiElement CutMarkButton(EditModel m) => m.Pending
-        ? Btn(MenuAction.CutMark, T("✂ Cut end")) with { Danger = true, Active = true }
+        // Highlighted while a cut is open, but not a "danger" target: it clicks as fast as the start (no double dwell).
+        ? Btn(MenuAction.CutMark, T("✂ Cut end")) with { Active = true }
         : Btn(MenuAction.CutMark, T("✂ Cut start"));
 
     private static UiElement SkipToggle(EditModel m) =>
@@ -448,7 +462,10 @@ public static partial class Windows
             e.AddRange(Row(0.8f, 0.94f, 0.04f, 0.96f,
                 Btn(MenuAction.AllowSilentTrash, T("Allow the trash without asking (phone settings)…"))));
         e.Add(Close(aspect, width));
-        return new UiWindow(WindowKind.Delete, T("Delete this video?"), "", aspect, e) { Width = width };
+        string sizes = d.SizeBytes <= 0 ? ""
+            : d.FolderBytes > 0 ? F("Size: {0} · folder: {1}", DownloadText.Size(d.SizeBytes), DownloadText.Size(d.FolderBytes))
+            : F("Size: {0}", DownloadText.Size(d.SizeBytes));
+        return new UiWindow(WindowKind.Delete, T("Delete this video?"), sizes, aspect, e) { Width = width };
     }
 
     // ---- Settings ----
@@ -650,7 +667,8 @@ public static partial class Windows
         e.Add(Close(aspect, width));
         string folder = m.Folders.Length > m.Folder ? m.Folders[m.Folder] : "";
         return new UiWindow(WindowKind.Library, T("📚 Library") + (folder.Length > 0 ? " · " + folder : ""),
-            VideoCount(m.Total) + " · " + (m.Summary.Length > 0 ? m.Summary : T("look at a video to play it")), aspect, e) { Width = width };
+            VideoCount(m.Total) + (m.TotalBytes > 0 ? " · " + DownloadText.Size(m.TotalBytes) : "") + " · " +
+            (m.Summary.Length > 0 ? m.Summary : T("look at a video to play it")), aspect, e) { Width = width };
     }
 
     // ---- Horizon ----
@@ -780,7 +798,7 @@ public static partial class Windows
         new(UiKind.Section, MenuAction.None, new UiRect(x0, y0, x1, y0 + 0.035f)) { Text = text };
 
     private static UiElement Close(float aspect, float width) =>
-        new(UiKind.Button, MenuAction.Hide, UiWindow.CloseRect(aspect, width)) { Text = "✕" };
+        new(UiKind.Button, MenuAction.Hide, UiWindow.CloseRect(aspect, width)) { Text = "✕", Icon = UiIcon.Close };
 
     private static UiElement At(this UiElement e, UiRect r) => e with { Rect = r };
 

@@ -294,6 +294,10 @@ public static partial class VideoQuality
     {
         var list = new List<VideoQualityOption>();
         string? stem = string.IsNullOrEmpty(playing) || HeightOf(playing) == 0 ? null : Stem(playing);
+        // Playing from a stream (blob:): the video with the most qualities is the page's own; a single
+        // file of another name is a preview of some other video.
+        stem ??= media.Where(m => m.Kind == StreamKind.File && HeightOf(m.Url) > 0)
+            .GroupBy(m => Stem(m.Url)).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
         foreach (var m in media)
         {
             if (m.Kind != StreamKind.File) continue;

@@ -583,9 +583,35 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         RefreshWindow();
     }
 
+    /// <summary>
+    /// Adds the page's video elements and links to videos (a site's download links name each quality)
+    /// to the videos found, as the phone browser does.
+    /// </summary>
+    private void ScanPage(Action? then = null) => _web.Web.EvaluateJavascript(BrowserActivity.ScanScript, new JsResult(result =>
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(result) && result != "null" &&
+                JsonDocument.Parse(result).RootElement.GetString() is { } json)
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("s", out var list))
+                    foreach (var u in list.EnumerateArray())
+                        if (u.GetString() is { } found) _media.Add(found, _pageUrl, _pageTitle);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            Android.Util.Log.Warn("VrView", "Page scan: " + ex.Message);
+        }
+        then?.Invoke();
+        RefreshWindow();
+    }));
+
     private void OnPageFinished(string? url)
     {
         _typedNavigation = false;
+        ScanPage();
         // Sessions survive closing the app only once the cookies are on disk.
         CookieManager.Instance?.Flush();
         if (IsDestroyed || _logins.Count == 0 || _fullscreen) return;
@@ -858,7 +884,10 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
                 web.EvaluateJavascript(SeekToJs(fraction), null);
                 _positionMs = (long)(fraction * _durationMs);
                 break;
-            case MenuAction.WebQualities: _pane = BrowserPane.Qualities; break;
+            case MenuAction.WebQualities:
+                _pane = BrowserPane.Qualities;
+                ScanPage(); // links added by the page after it loaded
+                break;
             case MenuAction.WebQuality:
                 if (VideoQuality.Options(_media.Items, _videoSrc) is var qualities && arg >= 0 && arg < qualities.Count)
                 {
@@ -881,7 +910,10 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
                 return;
             case MenuAction.WebFwd10: web.EvaluateJavascript(SeekJs(10), null); break;
             case MenuAction.WebPlayer: OpenInPlayer(_media.Playable.FirstOrDefault(m => m.CanPlay)); break;
-            case MenuAction.WebVideos: _pane = BrowserPane.Videos; break;
+            case MenuAction.WebVideos:
+                _pane = BrowserPane.Videos;
+                ScanPage();
+                break;
             case MenuAction.WebVideosPage: _mediaPage = Math.Max(0, _mediaPage + arg); break;
             case MenuAction.WebVideo:
                 if (arg >= 0 && arg < _media.Playable.Count) { _pane = BrowserPane.Bar; OpenInPlayer(_media.Playable[arg]); }
@@ -1002,6 +1034,7 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
     /// <summary>"⛶ Video in VR": the main video of the page fills the page, which fills the picture.</summary>
     private void EnterFullscreen()
     {
+        ScanPage(); // the qualities offered come from the page's video links
         _web.Web.EvaluateJavascript(EnterJs, new JsResult(result =>
         {
             string s = Unquote(result);

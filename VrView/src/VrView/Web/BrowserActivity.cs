@@ -31,7 +31,7 @@ public class BrowserActivity : Activity
     private const int ScanMs = 2500;
 
     // Video elements and links to videos in the page (requests made inside other frames are seen by the client).
-    private const string ScanScript =
+    internal const string ScanScript =
         "(function(){var r=[];function add(u){if(u&&typeof u==='string'&&u.indexOf('blob:')!==0&&u.indexOf('data:')!==0)r.push(u);}" +
         "document.querySelectorAll('video,audio,source').forEach(function(v){add(v.currentSrc);add(v.src);});" +
         "document.querySelectorAll('a[href]').forEach(function(a){if(/\\.(mp4|m4v|webm|mov|mkv|m3u8|mpd)([?#]|$)/i.test(a.href||''))add(a.href);});" +

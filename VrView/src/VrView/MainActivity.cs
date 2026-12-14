@@ -275,7 +275,9 @@ public class MainActivity : Activity
         if (_folderName.Length > 0)
         {
             string count = _items.Count == _all.Count ? VideoCount(_all.Count) : F("{0} of {1}", _items.Count, VideoCount(_all.Count));
-            _folderText.Text = F("Folder: {0}", _folderName) + " · " + count + (_summary.Length > 0 ? " · " + _summary : "");
+            long bytes = _all.Where(i => !i.IsRemote).Sum(i => Math.Max(0, i.SizeBytes));
+            _folderText.Text = F("Folder: {0}", _folderName) + " · " + count + (bytes > 0 ? " · " + DownloadText.Size(bytes) : "") +
+                               (_summary.Length > 0 ? " · " + _summary : "");
         }
         if (_progress.Visibility != ViewStates.Visible && _all.Count > 0)
         {

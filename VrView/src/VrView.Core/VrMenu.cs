@@ -122,7 +122,21 @@ public sealed record UiElement(UiKind Kind, MenuAction Action, UiRect Rect)
     /// <summary>Start of a part being marked (fraction, negative = none), drawn on the seek bar.</summary>
     public float Pending { get; init; } = -1;
 
+    /// <summary>
+    /// A line icon drawn instead of <see cref="Text"/> (which stays for the phone's buttons and tests);
+    /// <see cref="Detail"/>, when set, is a short caption under it.
+    /// </summary>
+    public UiIcon Icon { get; init; }
+
     public bool Clickable => Action != MenuAction.None && Enabled;
+}
+
+/// <summary>Icons drawn as lines and shapes (not emoji), so the buttons can be small and still clear.</summary>
+public enum UiIcon
+{
+    None, Play, Pause, Previous, Next, Back10, Fwd10, BookmarkPrev, BookmarkAdd, BookmarkNext, Bookmarks,
+    VolumeDown, VolumeUp, Recenter, Edit, Library, Format, More, Close, Back, Forward, Reload, Search, Keyboard,
+    ScrollUp, ScrollDown, ZoomIn, ZoomOut, Star, Fullscreen, Videos, Download, Key, Phone, Viewer, ExitFullscreen, Quality,
 }
 
 /// <summary>What the reticle or a finger points at.</summary>

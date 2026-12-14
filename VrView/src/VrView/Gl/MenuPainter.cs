@@ -129,6 +129,11 @@ internal sealed class MenuPainter : IDisposable
         }
         _text.Color = !e.Enabled ? DisabledText : hover ? Color.Black : Color.White;
         _text.TextAlign = Paint.Align.Center;
+        if (e.Icon != UiIcon.None)
+        {
+            DrawIconButton(c, e, r, hover, px);
+            return;
+        }
         bool twoLines = e.Detail.Length > 0;
         float size = Math.Min(r.Height() * (twoLines ? 0.36f : 0.46f), 0.046f * px);
         _text.TextSize = size;
@@ -142,6 +147,30 @@ internal sealed class MenuPainter : IDisposable
             DrawFitted(c, e.Detail, new RectF(r.Left, r.CenterY(), r.Right, r.Bottom - r.Height() * 0.06f));
         }
         _text.FakeBoldText = false;
+    }
+
+    /// <summary>The icon, centered; with a caption (<see cref="UiElement.Detail"/>) the icon sits above it.</summary>
+    private void DrawIconButton(Canvas c, UiElement e, RectF r, bool hover, float px)
+    {
+        bool caption = e.Detail.Length > 0;
+        float side = Math.Min(r.Width() * 0.7f, r.Height() * (caption ? 0.5f : 0.62f));
+        float cy = caption ? r.Top + r.Height() * 0.38f : r.CenterY();
+        var box = new RectF(r.CenterX() - side / 2, cy - side / 2, r.CenterX() + side / 2, cy + side / 2);
+        var color = _text.Color;
+        using var stroke = new Paint
+        {
+            AntiAlias = true, Color = color, StrokeWidth = Math.Max(2f, side * 0.09f),
+            StrokeCap = Paint.Cap.Round, StrokeJoin = Paint.Join.Round,
+        };
+        stroke.SetStyle(Paint.Style.Stroke);
+        using var fill = new Paint { AntiAlias = true, Color = color };
+        Icons.Draw(c, e.Icon, box, stroke, fill);
+        if (caption)
+        {
+            _text.TextSize = Math.Min(r.Height() * 0.22f, 0.032f * px);
+            _text.Color = !e.Enabled ? DisabledText : hover ? Color.Argb(255, 20, 30, 40) : DimText;
+            DrawFitted(c, e.Detail, new RectF(r.Left, r.Top + r.Height() * 0.68f, r.Right, r.Bottom - r.Height() * 0.04f));
+        }
     }
 
     private void DrawText(Canvas c, UiElement e, RectF r, float px)

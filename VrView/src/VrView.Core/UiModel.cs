@@ -124,7 +124,8 @@ public sealed record LibraryModel(
     int ThumbsVersion,
     bool Subfolders = false,
     int FolderPage = 0,
-    string Summary = "")
+    string Summary = "",
+    long TotalBytes = 0)
 {
     public const int PerPage = 8;
     public const int FoldersPerPage = 5;
@@ -190,4 +191,5 @@ public sealed record MoveModel(string Name, string RootName, IReadOnlyList<strin
 /// <paramref name="TrashAsks"/>: Android then asks on the phone's screen (outside the headset), unless the app
 /// may manage media (<paramref name="CanAllow"/>: that permission can be given in the phone's settings).
 /// </summary>
-public sealed record DeleteModel(string Name, bool Trash, bool TrashAsks, bool CanAllow);
+/// <param name="SizeBytes">The video's size, and <paramref name="FolderBytes"/> all the folder's videos (0: unknown).</param>
+public sealed record DeleteModel(string Name, bool Trash, bool TrashAsks, bool CanAllow, long SizeBytes = 0, long FolderBytes = 0);
