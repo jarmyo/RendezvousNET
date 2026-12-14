@@ -320,7 +320,7 @@ internal static class Translations
         { "Payment pending. Thanks for the beer!", ("Pago pendiente. ¡Gracias por la cerveza!", "Paiement en attente. Merci pour la bière !", "Zahlung ausstehend. Danke für das Bier!") },
         { "The beer isn't available right now. Try the Google Play version, or try again later.", ("La cerveza no está disponible ahora. Prueba con la versión de Google Play o inténtalo más tarde.", "La bière n'est pas disponible pour le moment. Essayez la version Google Play ou réessayez plus tard.", "Das Bier ist gerade nicht verfügbar. Nutze die Google-Play-Version oder versuche es später erneut.") },
         { "Recenter with your head", ("Recentrar con la cabeza", "Recentrer avec la tête", "Mit dem Kopf zentrieren") },
-        { "⟲ Recenter with your head", ("⟲ Recentrar con la cabeza", "⟲ Recentrer avec la tête", "⟲ Mit dem Kopf zentrieren") },
+        { "with your head", ("con la cabeza", "avec la tête", "mit dem Kopf") },
         { "🎬 Video viewer", ("🎬 Visor de videos", "🎬 Lecteur vidéo", "🎬 Video-Viewer") },
         { "Quality: {0}", ("Calidad: {0}", "Qualité : {0}", "Qualität: {0}") },
         { "Video quality", ("Calidad del video", "Qualité de la vidéo", "Videoqualität") },

@@ -113,7 +113,7 @@ public static partial class Windows
             Btn(MenuAction.WebReload, "⟳"),
             Btn(MenuAction.WebAddress, T("🔍 Address")),
             Btn(MenuAction.WebKeyboard, T("⌨ Keyboard")),
-            Btn(MenuAction.RecenterAim, T("Recenter with your head"))));
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Detail = T("with your head") }));
         e.AddRange(Row(0.51f, 0.71f, 0.02f, 0.98f,
             Btn(MenuAction.WebScrollUp, T("▲ Up"), repeat: true), Btn(MenuAction.WebScrollDown, T("▼ Down"), repeat: true),
             Btn(MenuAction.WebZoomOut, "−"), Btn(MenuAction.WebZoomIn, "＋"),
@@ -216,7 +216,7 @@ public static partial class Windows
             Btn(MenuAction.WebBack10, "◀◀ 10 s", repeat: true),
             Btn(MenuAction.WebPlayPause, m.Playing ? T("II Pause") : T("▶ Play")),
             Btn(MenuAction.WebFwd10, "10 s ▶▶", repeat: true),
-            Btn(MenuAction.RecenterAim, T("Recenter with your head")),
+            Btn(MenuAction.RecenterAim, T("⟲ Recenter")) with { Detail = T("with your head") },
             new UiElement(UiKind.Toggle, MenuAction.WebBigScreen, default)
             {
                 Text = T("Big screen"), Active = m.BigScreen, Enabled = m.Format.Projection == Projection.Flat,
