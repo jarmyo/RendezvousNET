@@ -176,6 +176,9 @@ public sealed class GazeDwell
     private bool _fired;
     private bool _repeatable, _accelerate, _slow;
     private int _repeats;
+    // After a window opens: the target under the reticle then does not count until the gaze leaves it.
+    private bool _untilMoved;
+    private (MenuAction Action, int Key)? _openedOn;
 
     public float DwellSeconds { get; set; } = 1.4f;
     public float RepeatSeconds { get; set; } = 0.5f;
@@ -205,6 +208,18 @@ public sealed class GazeDwell
         _repeatable = repeatable && !danger;
         _accelerate = accelerate;
         _slow = danger;
+        if (_untilMoved)
+        {
+            _openedOn ??= (action, key);
+            if ((action, key) == _openedOn)
+            {
+                _target = (action, key);
+                _elapsed = 0f;
+                return false;
+            }
+            _untilMoved = false;
+            _openedOn = null;
+        }
         if ((action, key) != _target)
         {
             _target = (action, key);
@@ -229,6 +244,17 @@ public sealed class GazeDwell
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// A window just opened where the user looks: what is under the reticle is there by chance (often
+    /// "10 s ▶▶", which repeats), so it clicks only after the gaze has moved off it and come back.
+    /// </summary>
+    public void ResetUntilMoved()
+    {
+        Reset();
+        _untilMoved = true;
+        _openedOn = null;
     }
 
     public void Reset()

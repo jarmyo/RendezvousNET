@@ -499,12 +499,12 @@ internal sealed class VrRenderer : Java.Lang.Object, GLSurfaceView.IRenderer
             _menuPitch = w.Kind == WindowKind.Calibration
                 ? -22f * VrMath.Deg2Rad
                 : _recenterPitch + Math.Clamp(pitch < LookDownOpenAngle ? -25f * VrMath.Deg2Rad : pitch, -50f * VrMath.Deg2Rad, 50f * VrMath.Deg2Rad);
-            _dwell.Reset();
+            _dwell.ResetUntilMoved();
             _idleSeconds = 0;
         }
         if (w is not null && _shownWindow is not null && w.Kind != _shownWindow.Kind)
         {
-            _dwell.Reset();
+            _dwell.ResetUntilMoved();
             if (w.Kind == WindowKind.Calibration) _menuPitch = -22f * VrMath.Deg2Rad;
         }
         _shownWindow = w;

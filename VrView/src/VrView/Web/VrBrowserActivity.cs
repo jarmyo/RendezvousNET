@@ -133,10 +133,16 @@ public class VrBrowserActivity : Activity, VrRenderer.IHost
         "var m=document.querySelector('[data-vrview-fs]');if(m)return m;" +
         "if(fe)return fe.tagName==='VIDEO'?fe:(fe.querySelector('video')||fe);" +
         "var vs=[].slice.call(document.querySelectorAll('video'));" +
-        "vs.sort(function(a,b){return ((b.paused?0:1)-(a.paused?0:1))||(area(b)-area(a));});" +
+        // The page's video, not an ad: size counts most, playing doubles it; muted looping clips and
+        // short ones (live-cam banners, previews) count much less.
+        "function score(v){var s=area(v);if(!v.paused)s*=2;if(v.muted&&v.loop)s*=0.25;" +
+        "if(isFinite(v.duration)&&v.duration>0&&v.duration<60)s*=0.5;return s;}" +
+        "vs.sort(function(a,b){return score(b)-score(a);});" +
         "var best=vs[0]||null;var fr=[].slice.call(document.querySelectorAll('iframe'));" +
         "fr.sort(function(a,b){return area(b)-area(a);});" +
-        "if(fr[0]&&area(fr[0])>(best?area(best)*1.5:400*200))best=fr[0];return best;}" +
+        // An embedded player (an iframe with an address) only when the page has no video of its own:
+        // the big empty iframes of ads must not win over the page's player.
+        "if(fr[0]&&fr[0].src&&area(fr[0])>400*200&&(!best||area(best)<320*180))best=fr[0];return best;}" +
         "function vrvVideo(){var t=vrvTarget();if(!t)return null;if(t.tagName==='VIDEO')return t;" +
         "try{return t.querySelector('video');}catch(e){return null;}}";
 

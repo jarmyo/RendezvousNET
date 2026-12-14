@@ -59,4 +59,23 @@ public class WebQualityTests
         Assert.Contains(bar.Elements, e => e.Action == MenuAction.WebViewer);
         Assert.Contains(bar.Elements, e => e.Action == MenuAction.RecenterAim);
     }
+
+    [Fact]
+    public void A_window_opened_under_the_gaze_does_not_click_what_happens_to_be_in_the_middle()
+    {
+        var dwell = new GazeDwell { DwellSeconds = 1f };
+        dwell.ResetUntilMoved();
+        // The bar opens centered on the gaze, right on "10 s ▶▶": staying there does nothing.
+        for (int i = 0; i < 50; i++) Assert.False(dwell.Update(MenuAction.WebFwd10, 0, repeatable: true, dt: 0.1f));
+        // Looking at another button works as usual…
+        Assert.False(dwell.Update(MenuAction.WebQualities, 0, false, 0.1f));
+        bool clicked = false;
+        for (int i = 0; i < 12; i++) clicked |= dwell.Update(MenuAction.WebQualities, 0, false, 0.1f);
+        Assert.True(clicked);
+        // …and so does coming back to the first one.
+        clicked = false;
+        for (int i = 0; i < 12; i++) clicked |= dwell.Update(MenuAction.WebFwd10, 0, true, 0.1f);
+        Assert.True(clicked);
+    }
 }
+
