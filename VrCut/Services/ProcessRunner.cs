@@ -42,6 +42,15 @@ public static class ProcessRunner
         return stdout;
     }
 
+    /// <summary>Like <see cref="RunAsync"/>, but returns what the tool wrote to its error output.</summary>
+    public static async Task<string> RunForErrorsAsync(string tool, IEnumerable<string> args, CancellationToken ct = default)
+    {
+        var (exitCode, _, stderr) = await RunCoreAsync(tool, args, ct);
+        if (exitCode != 0)
+            throw new InvalidOperationException($"{tool} falló ({exitCode}): {stderr.Trim()}");
+        return stderr.Trim();
+    }
+
     public static async Task<byte[]> RunBinaryAsync(string tool, IEnumerable<string> args, CancellationToken ct = default)
     {
         using var p = Start(tool, args);

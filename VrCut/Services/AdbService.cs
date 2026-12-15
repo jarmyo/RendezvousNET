@@ -72,8 +72,19 @@ public static class AdbService
         await ScanAsync(path);
     }
 
-    public static Task PullAsync(string remote, string local, CancellationToken ct) =>
-        ProcessRunner.RunAsync("adb", ["pull", remote, local], ct: ct);
+    /// <summary>Brings a file from the phone and checks that it arrived whole.</summary>
+    public static async Task PullAsync(string remote, string local, CancellationToken ct)
+    {
+        await ProcessRunner.RunAsync("adb", ["pull", remote, local], ct: ct);
+        await CheckSameSizeAsync(remote, local, "La copia del teléfono llegó incompleta");
+    }
+
+    private static async Task CheckSameSizeAsync(string remote, string local, string problem)
+    {
+        long there = (await StatAsync([remote])).FirstOrDefault()?.Size ?? -1, here = new FileInfo(local).Length;
+        if (there != here)
+            throw new IOException($"{problem} ({here} bytes en la computadora, {there} en el teléfono).");
+    }
 
     public static async Task PushAsync(string local, string remote, CancellationToken ct)
     {
@@ -92,6 +103,7 @@ public static class AdbService
         try
         {
             await ProcessRunner.RunAsync("adb", ["push", local, part], ct: ct);
+            await CheckSameSizeAsync(part, local, "El video no llegó completo al teléfono");
             await ProcessRunner.RunAsync("adb", ["shell", $"mv -f {Quote(part)} {Quote(remote)}"]);
         }
         catch

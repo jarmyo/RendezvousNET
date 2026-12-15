@@ -92,6 +92,10 @@ teléfono no tiene espacio para el original y el cortado a la vez, borra el orig
 nuevo (la copia en la computadora lo devuelve si el envío falla). Un video con error no detiene a los
 demás; al final da un resumen. Ctrl+C se detiene después del paso en curso sin dejar videos a medias.
 
+Antes de reemplazar un original (aquí y en la ventana) se comprueba que la copia del teléfono llegó entera,
+que cada parte y el video unido duran lo que deben, y que lo enviado pesa lo mismo. Si algo no cuadra, ese
+video se marca con ❌ y el original y sus marcas quedan como estaban.
+
 ### Archivos temporales
 
 VrCut guarda en la carpeta temporal del sistema (`vrcut-<número>`) la copia del video que trae del

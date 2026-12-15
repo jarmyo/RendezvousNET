@@ -73,14 +73,15 @@ public static class CutEngine
                 // A tiny offset keeps ffmpeg from seeking back to the previous keyframe due to rounding.
                 double start = from > 0 ? from + 0.0005 : 0;
                 string seg = Path.Combine(workDir, $"seg{i:D3}.mp4");
-                await ProcessRunner.RunAsync("ffmpeg",
+                string errors = await ProcessRunner.RunForErrorsAsync("ffmpeg",
                 [
                     "-hide_banner", "-loglevel", "error", "-y",
                     "-ss", FfmpegService.Num(start), "-i", input, "-t", FfmpegService.Num(to - start),
                     "-map", "0:v", "-map", "0:a?", "-c", "copy", "-map_metadata", "0",
                     "-avoid_negative_ts", "make_zero", "-strict", "unofficial", seg
-                ], ct: ct);
+                ], ct);
                 segments.Add(seg);
+                await VerifyAsync(seg, to - start, errors, $"la parte {i + 1}");
             }
 
             progress.Report(((double)keep.Count / (keep.Count + 1), "Uniendo partes…"));
@@ -89,7 +90,7 @@ public static class CutEngine
                 segments.Select(s => $"file '{s.Replace("'", @"'\''")}'"), new UTF8Encoding(false), ct);
 
             string tmpOut = output + ".part.mp4";
-            await ProcessRunner.RunAsync("ffmpeg",
+            string joinErrors = await ProcessRunner.RunForErrorsAsync("ffmpeg",
             [
                 "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "concat", "-safe", "0", "-i", list,
@@ -97,7 +98,16 @@ public static class CutEngine
                 // from the original's timecode tag) that the joined file cannot copy; it is made again anyway.
                 "-map", "0:v", "-map", "0:a?", "-c", "copy", "-map_metadata", "0",
                 "-movflags", "+faststart", "-strict", "unofficial", tmpOut
-            ], ct: ct);
+            ], ct);
+            try
+            {
+                await VerifyAsync(tmpOut, keep.Sum(k => k.To - k.From), joinErrors, "el video unido");
+            }
+            catch
+            {
+                File.Delete(tmpOut);
+                throw;
+            }
 
             if (new FileInfo(tmpOut).Length >= new FileInfo(input).Length)
             {
@@ -112,5 +122,25 @@ public static class CutEngine
             foreach (var s in segments)
                 File.Delete(s);
         }
+    }
+
+    /// <summary>How much shorter than asked a copied part may be (the last frames and the sound's padding).</summary>
+    private const double MissingSeconds = 1.0;
+
+    /// <summary>
+    /// ffmpeg ends with success when the input stops being readable halfway ("partial file"): the result plays,
+    /// but its end is missing. Nothing may replace an original before its length is checked.
+    /// </summary>
+    private static async Task VerifyAsync(string file, double expected, string errors, string what)
+    {
+        double actual = (await FfmpegService.GetInfoAsync(file)).Duration;
+        if (actual < expected - MissingSeconds)
+            throw new InvalidDataException(
+                $"Corte incompleto ({what}): dura {TimeFormat.Format(actual)} y debía durar {TimeFormat.Format(expected)}; el original no se tocó."
+                + (errors.Length > 0 ? " ffmpeg: " + errors.Split('\n')[0] : ""));
+        if (errors.Contains("partial file", StringComparison.OrdinalIgnoreCase)
+            || errors.Contains("Input/output error", StringComparison.OrdinalIgnoreCase)
+            || errors.Contains("corrupt", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"ffmpeg no pudo leer bien {what}: {errors.Split('\n')[0]}; el original no se tocó.");
     }
 }
