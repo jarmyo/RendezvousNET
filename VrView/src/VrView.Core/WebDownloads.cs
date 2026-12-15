@@ -92,7 +92,14 @@ public static class DownloadNames
             }
             if (key == "filename") plain = value.Trim('"');
         }
-        return string.IsNullOrWhiteSpace(plain) ? null : plain;
+        if (string.IsNullOrWhiteSpace(plain)) return null;
+        // Some sites percent-encode the plain name too ("My%20video.mp4"); browsers show it decoded.
+        if (!plain.Contains(' ') && plain.Contains('%'))
+        {
+            try { return Uri.UnescapeDataString(plain); }
+            catch (UriFormatException) { }
+        }
+        return plain;
     }
 
     /// <summary>A name any folder accepts: no path, no reserved characters, not too long.</summary>

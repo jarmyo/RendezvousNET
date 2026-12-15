@@ -16,6 +16,12 @@ public class WebDownloadsTests
     public void Names_come_from_the_server_the_address_or_the_page(string url, string? disposition, string? mime, string expected) =>
         Assert.Equal(expected, DownloadNames.FileName(url, disposition, mime, "Page title"));
 
+    [Theory]
+    [InlineData("attachment; filename=\"SITE.COM%20-%20[rTVL]%20My%20Video%20(1080).mp4\"", "SITE.COM - [rTVL] My Video (1080).mp4")]
+    [InlineData("attachment; filename=\"100% real.mp4\"", "100% real.mp4")]
+    public void A_percent_encoded_plain_name_is_decoded(string header, string name) =>
+        Assert.Equal(name, DownloadNames.FromDisposition(header));
+
     [Fact]
     public void Names_are_safe_for_any_folder()
     {

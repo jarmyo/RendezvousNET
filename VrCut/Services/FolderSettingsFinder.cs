@@ -24,8 +24,9 @@ public static class FolderSettingsFinder
             }
             else
             {
-                name = Path.GetFileName(current.TrimEnd(Path.DirectorySeparatorChar));
-                parent = Directory.GetParent(current.TrimEnd(Path.DirectorySeparatorChar))?.FullName;
+                string trimmed = Path.TrimEndingDirectorySeparator(current);
+                name = Path.GetFileName(trimmed); // empty at the disk's root
+                parent = name.Length == 0 ? null : Directory.GetParent(trimmed)?.FullName;
             }
             if (name.Length == 0) break;
             relative = relative.Length == 0 ? name : name + "/" + relative;
